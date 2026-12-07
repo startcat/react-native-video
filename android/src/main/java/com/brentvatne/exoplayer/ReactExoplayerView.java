@@ -958,14 +958,12 @@ public class ReactExoplayerView extends FrameLayout implements
                 // Se multiplica antes de convertir a long: con el cast delante, un porcentaje
                 // como 0,2 pasaba a 0 y la reserva no se aplicaba nunca.
                 long reserveMemory = (long) (minBufferMemoryReservePercent * runtime.maxMemory());
-                long bufferedMs = bufferedDurationUs / (long) 1000;
-                if (reserveMemory > freeMemory && bufferedMs > 2000) {
+                // PLAYER-575: el mismo suelo que la comprobación de memoria libre, en lugar de 2 s,
+                // que no bastaban para reanudar tras un corte (5 s a 1x). Y sin runtime.gc(), que
+                // bloqueaba el hilo del player.
+                if (bufferedDurationUs >= floorUs
+                        && (reserveMemory > freeMemory || runtime.freeMemory() == 0)) {
                     // We don't have enough memory in reserve so we stop buffering to allow other components to use it instead
-                    return false;
-                }
-                if (runtime.freeMemory() == 0) {
-                    DebugLog.w(TAG, "Free memory reached 0, forcing garbage collection");
-                    runtime.gc();
                     return false;
                 }
             }
