@@ -190,6 +190,12 @@ public class ReactExoplayerView extends FrameLayout implements
      */
     public static final double DEFAULT_MAX_HEAP_ALLOCATION_PERCENT = 0.5;
     public static final double DEFAULT_MIN_BUFFER_MEMORY_RESERVE = 0;
+    /*
+     * PLAYER-575: memoria libre del heap de Java por debajo de la que se deja de cargar (si ya hay
+     * suficiente por delante, ver RNVLoadControl.memoryFloorUs): 32 MiB, o un octavo del heap si es
+     * más (64 MiB con un heap de 512 MiB).
+     */
+    private static final long MIN_MEMORY_HEADROOM_BYTES = 32L << 20;
 
     private static final String TAG = "ReactExoplayerView";
 
@@ -857,9 +863,18 @@ public class ReactExoplayerView extends FrameLayout implements
         return (long) (maxHeapBytes * percent);
     }
 
+    // PLAYER-575: el mismo valor que recibe DefaultLoadControl, para calcular el suelo de memoria
+    private static int resolveBufferForPlaybackAfterRebufferMs(BufferConfig config) {
+        return config.getBufferForPlaybackAfterRebufferMs() != BufferConfig.Companion.getBufferConfigPropUnsetInt()
+                ? config.getBufferForPlaybackAfterRebufferMs()
+                : DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS;
+    }
+
     private class RNVLoadControl extends DefaultLoadControl {
         // PLAYER-575: lo más que puede ocupar lo cargado, por delante y por detrás de la posición
         private final long maxBufferBytes;
+        // PLAYER-575: lo que pide DefaultLoadControl.shouldStartPlayback para reanudar tras un corte
+        private final int bufferForPlaybackAfterRebufferMs;
         private final Runtime runtime;
         public RNVLoadControl(DefaultAllocator allocator, BufferConfig config) {
             super(allocator,
@@ -872,9 +887,7 @@ public class ReactExoplayerView extends FrameLayout implements
                     config.getBufferForPlaybackMs() != BufferConfig.Companion.getBufferConfigPropUnsetInt()
                             ? config.getBufferForPlaybackMs()
                             : DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS ,
-                    config.getBufferForPlaybackAfterRebufferMs() != BufferConfig.Companion.getBufferConfigPropUnsetInt()
-                            ? config.getBufferForPlaybackAfterRebufferMs()
-                            : DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
+                    resolveBufferForPlaybackAfterRebufferMs(config),
                     -1,
                     true,
                     config.getBackBufferDurationMs() != BufferConfig.Companion.getBufferConfigPropUnsetInt()
@@ -883,8 +896,34 @@ public class ReactExoplayerView extends FrameLayout implements
                     DefaultLoadControl.DEFAULT_RETAIN_BACK_BUFFER_FROM_KEYFRAME);
             runtime = Runtime.getRuntime();
             maxBufferBytes = calculateMaxBufferBytes(runtime.maxMemory(), config.getMaxHeapAllocationPercent());
+            bufferForPlaybackAfterRebufferMs = resolveBufferForPlaybackAfterRebufferMs(config);
             DebugLog.d(TAG, "Tope del buffer: " + (maxBufferBytes >> 20) + " MB de un heap de "
                     + (runtime.maxMemory() >> 20) + " MB");
+        }
+
+        /*
+         * PLAYER-575: lo que tiene que haber cargado por delante (en tiempo del contenido) para dejar
+         * de cargar por falta de memoria: lo que pide shouldStartPlayback para reanudar tras un corte
+         * (bufferForPlaybackAfterRebufferMs, multiplicado por la velocidad si es mayor que 1) más 1 s
+         * de margen. Con la configuración del flavour normal, 6 s a 1x y 9 s a 1,5x. Por debajo se
+         * sigue cargando, así que la reproducción puede reanudarse tras un corte y no salta
+         * «Playback stuck buffering and not loading» (menos de 0,5 s por delante y sin cargar
+         * durante 4 s).
+         */
+        private long memoryFloorUs(float playbackSpeed) {
+            return (long) ((bufferForPlaybackAfterRebufferMs + 1000) * 1000L * Math.max(1.0, playbackSpeed));
+        }
+
+        /*
+         * PLAYER-575: true si queda poca memoria libre en el heap de Java, contando lo que usa toda la
+         * app y no solo este player. totalMemory() - freeMemory() incluye la basura que el GC aún no
+         * ha recogido: si por eso se deja de cargar, se vuelve a cargar en cuanto pasa el GC. No se
+         * llama a gc(), que bloquearía el hilo del player.
+         */
+        private boolean isLowOnMemory() {
+            long maxMemory = runtime.maxMemory();
+            long headroom = maxMemory - (runtime.totalMemory() - runtime.freeMemory());
+            return headroom < Math.max(MIN_MEMORY_HEADROOM_BYTES, maxMemory / 8);
         }
 
         @Override
@@ -900,6 +939,12 @@ public class ReactExoplayerView extends FrameLayout implements
             // delante, ExoPlayer descarta el buffer hacia atrás y vuelve a preguntar, así que la
             // reproducción se corta pero no se queda parada.
             if (getAllocator().getTotalBytesAllocated() >= maxBufferBytes) {
+                return false;
+            }
+            // PLAYER-575: el tope es por player y no ve el resto de la app. Si queda poca memoria
+            // libre y ya hay bastante por delante para reanudar tras un corte, no se carga más.
+            long floorUs = memoryFloorUs(playbackSpeed);
+            if (bufferedDurationUs >= floorUs && isLowOnMemory()) {
                 return false;
             }
             if (bufferingStrategy == BufferingStrategy.BufferingStrategyEnum.DependingOnMemory) {
