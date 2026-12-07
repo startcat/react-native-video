@@ -764,13 +764,25 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
             mapping[.commonIdentifierDescription] = description
         }
 
-        if let imageUri = _source?.customMetadata?.imageUri,
-           let imageData = await RCTVideoUtils.createImageMetadataItem(imageUri: imageUri) {
-            mapping[.commonIdentifierArtwork] = imageData
-        }
-
         if #available(iOS 12.2, *), !mapping.isEmpty {
             playerItem.externalMetadata = RCTVideoUtils.createMetadataItems(for: mapping)
+        }
+
+        // CXF-1529: el artwork ya no frena el arranque. Antes se esperaba aquí a descargar la imagen
+        // y recodificarla a PNG, y AVPlayer no pedía el manifiesto hasta que acababa. Ahora el item
+        // sale ya y la imagen se añade a sus metadatos cuando llega; si para entonces el item ya no
+        // existe, se descarta. La pantalla de bloqueo no depende de esto (player-now-playing).
+        if let imageUri = _source?.customMetadata?.imageUri, !imageUri.isEmpty {
+            Task.detached(priority: .utility) { [weak playerItem] in
+                guard let imageData = await RCTVideoUtils.createImageMetadataItem(imageUri: imageUri),
+                      let item = playerItem else { return }
+                let artwork = RCTVideoUtils.createMetadataItems(for: [.commonIdentifierArtwork: imageData])
+                DispatchQueue.main.async {
+                    if #available(iOS 12.2, *) {
+                        item.externalMetadata += artwork
+                    }
+                }
+            }
         }
 
         #if os(tvOS)
