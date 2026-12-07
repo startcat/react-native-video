@@ -910,7 +910,9 @@ public class ReactExoplayerView extends FrameLayout implements
                 double minBufferMemoryReservePercent = bufferConfig.getMinBufferMemoryReservePercent() != BufferConfig.Companion.getBufferConfigPropUnsetDouble()
                         ? bufferConfig.getMinBufferMemoryReservePercent()
                         : ReactExoplayerView.DEFAULT_MIN_BUFFER_MEMORY_RESERVE;
-                long reserveMemory = (long) minBufferMemoryReservePercent * runtime.maxMemory();
+                // Se multiplica antes de convertir a long: con el cast delante, un porcentaje
+                // como 0,2 pasaba a 0 y la reserva no se aplicaba nunca.
+                long reserveMemory = (long) (minBufferMemoryReservePercent * runtime.maxMemory());
                 long bufferedMs = bufferedDurationUs / (long) 1000;
                 if (reserveMemory > freeMemory && bufferedMs > 2000) {
                     // We don't have enough memory in reserve so we stop buffering to allow other components to use it instead
