@@ -11,7 +11,6 @@ import static com.brentvatne.exoplayer.DataSourceUtil.buildAssetDataSourceFactor
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
-import android.app.ActivityManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -46,6 +45,7 @@ import androidx.media3.common.C;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.Format;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.MediaLibraryInfo;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.Metadata;
 import androidx.media3.common.PlaybackException;
@@ -182,8 +182,21 @@ public class ReactExoplayerView extends FrameLayout implements
         AdEvent.AdEventListener,
         AdErrorEvent.AdErrorListener {
 
-    public static final double DEFAULT_MAX_HEAP_ALLOCATION_PERCENT = 1;
+    /*
+     * PLAYER-575: fracción del heap de Java de la app (Runtime.maxMemory()) que puede ocupar lo
+     * cargado por ExoPlayer, buffer hacia atrás incluido. Se cambia con
+     * bufferConfig.maxHeapAllocationPercent. Con 0,5 caben 90 s de un HLS de 8 Mbps (86 MB) en un
+     * heap de 192 MB, así que el contenido normal no llega nunca al tope, y la otra mitad del heap
+     * queda para la app y para lo que OkHttp recibe por HTTP/2 antes de que ExoPlayer lo lea.
+     */
+    public static final double DEFAULT_MAX_HEAP_ALLOCATION_PERCENT = 0.5;
     public static final double DEFAULT_MIN_BUFFER_MEMORY_RESERVE = 0;
+    /*
+     * PLAYER-575: memoria libre del heap de Java por debajo de la que se deja de cargar (si ya hay
+     * suficiente por delante, ver RNVLoadControl.memoryFloorUs): 32 MiB, o un octavo del heap si es
+     * más (64 MiB con un heap de 512 MiB).
+     */
+    private static final long MIN_MEMORY_HEADROOM_BYTES = 32L << 20;
 
     private static final String TAG = "ReactExoplayerView";
 
@@ -839,8 +852,49 @@ public class ReactExoplayerView extends FrameLayout implements
      *
      */
 
+    /*
+     * PLAYER-575: tope de bytes del buffer. Runtime.maxMemory() es el límite real del heap de Java
+     * (con largeHeap, el grande); ActivityManager.getMemoryClass() no tiene en cuenta largeHeap.
+     * Un porcentaje sin fijar o fuera de (0, 1] se cambia por el de por defecto.
+     */
+    static long calculateMaxBufferBytes(long maxHeapBytes, double maxHeapAllocationPercent) {
+        double percent = maxHeapAllocationPercent > 0 && maxHeapAllocationPercent <= 1
+                ? maxHeapAllocationPercent
+                : DEFAULT_MAX_HEAP_ALLOCATION_PERCENT;
+        return (long) (maxHeapBytes * percent);
+    }
+
+    // PLAYER-575: MediaLibraryInfo.VERSION_INT de media3 1.4.0-alpha01 es 1004000001 (tres cifras
+    // por componente, una por la fase y dos por el número: la 1.2.1 es 1002001300)
+    private static final int MEDIA3_1_4_VERSION_INT = 1_004_000_000;
+
+    /*
+     * PLAYER-575: versión de media3 con la que corre la app, o -1 si no se puede leer.
+     * MediaLibraryInfo.VERSION_INT es una constante y javac copia su valor al compilar. Este módulo
+     * se compila contra la media3 del fork (RNVideo_media3Version, hoy 1.1.1) y no contra la que
+     * resuelve la app (hoy 1.2.1), así que una comparación directa miraría siempre la del fork. Se
+     * lee por reflexión. En release, R8 puede haber quitado el campo: entonces no se avisa.
+     */
+    static int runtimeMedia3VersionInt() {
+        try {
+            return MediaLibraryInfo.class.getField("VERSION_INT").getInt(null);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return -1;
+        }
+    }
+
+    // PLAYER-575: el mismo valor que recibe DefaultLoadControl, para calcular el suelo de memoria
+    private static int resolveBufferForPlaybackAfterRebufferMs(BufferConfig config) {
+        return config.getBufferForPlaybackAfterRebufferMs() != BufferConfig.Companion.getBufferConfigPropUnsetInt()
+                ? config.getBufferForPlaybackAfterRebufferMs()
+                : DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS;
+    }
+
     private class RNVLoadControl extends DefaultLoadControl {
-        private final int availableHeapInBytes;
+        // PLAYER-575: lo más que puede ocupar lo cargado, por delante y por detrás de la posición
+        private final long maxBufferBytes;
+        // PLAYER-575: lo que pide DefaultLoadControl.shouldStartPlayback para reanudar tras un corte
+        private final int bufferForPlaybackAfterRebufferMs;
         private final Runtime runtime;
         public RNVLoadControl(DefaultAllocator allocator, BufferConfig config) {
             super(allocator,
@@ -853,9 +907,7 @@ public class ReactExoplayerView extends FrameLayout implements
                     config.getBufferForPlaybackMs() != BufferConfig.Companion.getBufferConfigPropUnsetInt()
                             ? config.getBufferForPlaybackMs()
                             : DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS ,
-                    config.getBufferForPlaybackAfterRebufferMs() != BufferConfig.Companion.getBufferConfigPropUnsetInt()
-                            ? config.getBufferForPlaybackAfterRebufferMs()
-                            : DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
+                    resolveBufferForPlaybackAfterRebufferMs(config),
                     -1,
                     true,
                     config.getBackBufferDurationMs() != BufferConfig.Companion.getBufferConfigPropUnsetInt()
@@ -863,39 +915,87 @@ public class ReactExoplayerView extends FrameLayout implements
                             : DefaultLoadControl.DEFAULT_BACK_BUFFER_DURATION_MS,
                     DefaultLoadControl.DEFAULT_RETAIN_BACK_BUFFER_FROM_KEYFRAME);
             runtime = Runtime.getRuntime();
-            ActivityManager activityManager = (ActivityManager) themedReactContext.getSystemService(ThemedReactContext.ACTIVITY_SERVICE);
-            double maxHeap = config.getMaxHeapAllocationPercent() != BufferConfig.Companion.getBufferConfigPropUnsetDouble()
-                    ? bufferConfig.getMaxHeapAllocationPercent()
-                    : DEFAULT_MAX_HEAP_ALLOCATION_PERCENT;
-            availableHeapInBytes = (int) Math.floor(activityManager.getMemoryClass() * maxHeap * 1024 * 1024);
+            maxBufferBytes = calculateMaxBufferBytes(runtime.maxMemory(), config.getMaxHeapAllocationPercent());
+            bufferForPlaybackAfterRebufferMs = resolveBufferForPlaybackAfterRebufferMs(config);
+            DebugLog.d(TAG, "Tope del buffer: " + (maxBufferBytes >> 20) + " MB de un heap de "
+                    + (runtime.maxMemory() >> 20) + " MB");
+            // PLAYER-575: desde media3 1.4, DefaultLoadControl sobrescribe
+            // shouldContinueLoading(LoadControl.Parameters) y ya no llama a la de tres argumentos,
+            // que es la que sobrescribe esta clase.
+            int media3VersionInt = runtimeMedia3VersionInt();
+            if (media3VersionInt >= MEDIA3_1_4_VERSION_INT) {
+                DebugLog.e(TAG, "PLAYER-575: con media3 " + (media3VersionInt / 1_000_000_000) + "."
+                        + (media3VersionInt / 1_000_000 % 1000) + "." + (media3VersionInt / 1000 % 1000)
+                        + ", ExoPlayer ya no llama a RNVLoadControl.shouldContinueLoading(long, long, float):"
+                        + " NO se aplican el tope de bytes del buffer, la comprobación de memoria libre ni"
+                        + " las estrategias DisableBuffering y DependingOnMemory. Hay que pasar"
+                        + " RNVLoadControl a shouldContinueLoading(LoadControl.Parameters).");
+            }
+        }
+
+        /*
+         * PLAYER-575: lo que tiene que haber cargado por delante (en tiempo del contenido) para dejar
+         * de cargar por falta de memoria: lo que pide shouldStartPlayback para reanudar tras un corte
+         * (bufferForPlaybackAfterRebufferMs, multiplicado por la velocidad si es mayor que 1) más 1 s
+         * de margen. Con la configuración del flavour normal, 6 s a 1x y 9 s a 1,5x. Por debajo se
+         * sigue cargando, así que la reproducción puede reanudarse tras un corte y no salta
+         * «Playback stuck buffering and not loading» (menos de 0,5 s por delante y sin cargar
+         * durante 4 s).
+         */
+        private long memoryFloorUs(float playbackSpeed) {
+            return (long) ((bufferForPlaybackAfterRebufferMs + 1000) * 1000L * Math.max(1.0, playbackSpeed));
+        }
+
+        /*
+         * PLAYER-575: true si queda poca memoria libre en el heap de Java, contando lo que usa toda la
+         * app y no solo este player. totalMemory() - freeMemory() incluye la basura que el GC aún no
+         * ha recogido: si por eso se deja de cargar, se vuelve a cargar en cuanto pasa el GC. No se
+         * llama a gc(), que bloquearía el hilo del player.
+         */
+        private boolean isLowOnMemory() {
+            long maxMemory = runtime.maxMemory();
+            long headroom = maxMemory - (runtime.totalMemory() - runtime.freeMemory());
+            return headroom < Math.max(MIN_MEMORY_HEADROOM_BYTES, maxMemory / 8);
         }
 
         @Override
         public boolean shouldContinueLoading(long playbackPositionUs, long bufferedDurationUs, float playbackSpeed) {
             if (bufferingStrategy == BufferingStrategy.BufferingStrategyEnum.DisableBuffering) {
                 return false;
-            } else if (bufferingStrategy == BufferingStrategy.BufferingStrategyEnum.DependingOnMemory) {
+            }
+            // PLAYER-575: el tope de bytes manda siempre. Con prioritizeTimeOverSizeThresholds,
+            // DefaultLoadControl carga sin mirar los bytes mientras haya menos de minBufferMs por
+            // delante (multiplicado por la velocidad si es mayor que 1): con un MP4 de 60 Mbps,
+            // más de 100 MB que, sumados al buffer hacia atrás, acababan en un OutOfMemoryError.
+            // Lo cargado incluye el buffer hacia atrás: si se llega al tope con menos de 0,5 s por
+            // delante, ExoPlayer descarta el buffer hacia atrás y vuelve a preguntar, así que la
+            // reproducción se corta pero no se queda parada.
+            if (getAllocator().getTotalBytesAllocated() >= maxBufferBytes) {
+                return false;
+            }
+            // PLAYER-575: el tope es por player y no ve el resto de la app. Si queda poca memoria
+            // libre y ya hay bastante por delante para reanudar tras un corte, no se carga más.
+            long floorUs = memoryFloorUs(playbackSpeed);
+            if (bufferedDurationUs >= floorUs && isLowOnMemory()) {
+                return false;
+            }
+            if (bufferingStrategy == BufferingStrategy.BufferingStrategyEnum.DependingOnMemory) {
                 // The goal of this algorithm is to pause video loading (increasing the buffer)
                 // when available memory on device become low.
-                int loadedBytes = getAllocator().getTotalBytesAllocated();
-                boolean isHeapReached = availableHeapInBytes > 0 && loadedBytes >= availableHeapInBytes;
-                if (isHeapReached) {
-                    return false;
-                }
                 long usedMemory = runtime.totalMemory() - runtime.freeMemory();
                 long freeMemory = runtime.maxMemory() - usedMemory;
                 double minBufferMemoryReservePercent = bufferConfig.getMinBufferMemoryReservePercent() != BufferConfig.Companion.getBufferConfigPropUnsetDouble()
                         ? bufferConfig.getMinBufferMemoryReservePercent()
                         : ReactExoplayerView.DEFAULT_MIN_BUFFER_MEMORY_RESERVE;
-                long reserveMemory = (long) minBufferMemoryReservePercent * runtime.maxMemory();
-                long bufferedMs = bufferedDurationUs / (long) 1000;
-                if (reserveMemory > freeMemory && bufferedMs > 2000) {
+                // Se multiplica antes de convertir a long: con el cast delante, un porcentaje
+                // como 0,2 pasaba a 0 y la reserva no se aplicaba nunca.
+                long reserveMemory = (long) (minBufferMemoryReservePercent * runtime.maxMemory());
+                // PLAYER-575: el mismo suelo que la comprobación de memoria libre, en lugar de 2 s,
+                // que no bastaban para reanudar tras un corte (5 s a 1x). Y sin runtime.gc(), que
+                // bloqueaba el hilo del player.
+                if (bufferedDurationUs >= floorUs
+                        && (reserveMemory > freeMemory || runtime.freeMemory() == 0)) {
                     // We don't have enough memory in reserve so we stop buffering to allow other components to use it instead
-                    return false;
-                }
-                if (runtime.freeMemory() == 0) {
-                    DebugLog.w(TAG, "Free memory reached 0, forcing garbage collection");
-                    runtime.gc();
                     return false;
                 }
             }
