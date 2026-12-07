@@ -11,7 +11,6 @@ import static com.brentvatne.exoplayer.DataSourceUtil.buildAssetDataSourceFactor
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
-import android.app.ActivityManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -182,7 +181,14 @@ public class ReactExoplayerView extends FrameLayout implements
         AdEvent.AdEventListener,
         AdErrorEvent.AdErrorListener {
 
-    public static final double DEFAULT_MAX_HEAP_ALLOCATION_PERCENT = 1;
+    /*
+     * PLAYER-575: fracción del heap de Java de la app (Runtime.maxMemory()) que puede ocupar lo
+     * cargado por ExoPlayer, buffer hacia atrás incluido. Se cambia con
+     * bufferConfig.maxHeapAllocationPercent. Con 0,5 caben 90 s de un HLS de 8 Mbps (86 MB) en un
+     * heap de 192 MB, así que el contenido normal no llega nunca al tope, y la otra mitad del heap
+     * queda para la app y para lo que OkHttp recibe por HTTP/2 antes de que ExoPlayer lo lea.
+     */
+    public static final double DEFAULT_MAX_HEAP_ALLOCATION_PERCENT = 0.5;
     public static final double DEFAULT_MIN_BUFFER_MEMORY_RESERVE = 0;
 
     private static final String TAG = "ReactExoplayerView";
@@ -839,8 +845,21 @@ public class ReactExoplayerView extends FrameLayout implements
      *
      */
 
+    /*
+     * PLAYER-575: tope de bytes del buffer. Runtime.maxMemory() es el límite real del heap de Java
+     * (con largeHeap, el grande); ActivityManager.getMemoryClass() no tiene en cuenta largeHeap.
+     * Un porcentaje sin fijar o fuera de (0, 1] se cambia por el de por defecto.
+     */
+    static long calculateMaxBufferBytes(long maxHeapBytes, double maxHeapAllocationPercent) {
+        double percent = maxHeapAllocationPercent > 0 && maxHeapAllocationPercent <= 1
+                ? maxHeapAllocationPercent
+                : DEFAULT_MAX_HEAP_ALLOCATION_PERCENT;
+        return (long) (maxHeapBytes * percent);
+    }
+
     private class RNVLoadControl extends DefaultLoadControl {
-        private final int availableHeapInBytes;
+        // PLAYER-575: lo más que puede ocupar lo cargado, por delante y por detrás de la posición
+        private final long maxBufferBytes;
         private final Runtime runtime;
         public RNVLoadControl(DefaultAllocator allocator, BufferConfig config) {
             super(allocator,
@@ -863,25 +882,29 @@ public class ReactExoplayerView extends FrameLayout implements
                             : DefaultLoadControl.DEFAULT_BACK_BUFFER_DURATION_MS,
                     DefaultLoadControl.DEFAULT_RETAIN_BACK_BUFFER_FROM_KEYFRAME);
             runtime = Runtime.getRuntime();
-            ActivityManager activityManager = (ActivityManager) themedReactContext.getSystemService(ThemedReactContext.ACTIVITY_SERVICE);
-            double maxHeap = config.getMaxHeapAllocationPercent() != BufferConfig.Companion.getBufferConfigPropUnsetDouble()
-                    ? bufferConfig.getMaxHeapAllocationPercent()
-                    : DEFAULT_MAX_HEAP_ALLOCATION_PERCENT;
-            availableHeapInBytes = (int) Math.floor(activityManager.getMemoryClass() * maxHeap * 1024 * 1024);
+            maxBufferBytes = calculateMaxBufferBytes(runtime.maxMemory(), config.getMaxHeapAllocationPercent());
+            DebugLog.d(TAG, "Tope del buffer: " + (maxBufferBytes >> 20) + " MB de un heap de "
+                    + (runtime.maxMemory() >> 20) + " MB");
         }
 
         @Override
         public boolean shouldContinueLoading(long playbackPositionUs, long bufferedDurationUs, float playbackSpeed) {
             if (bufferingStrategy == BufferingStrategy.BufferingStrategyEnum.DisableBuffering) {
                 return false;
-            } else if (bufferingStrategy == BufferingStrategy.BufferingStrategyEnum.DependingOnMemory) {
+            }
+            // PLAYER-575: el tope de bytes manda siempre. Con prioritizeTimeOverSizeThresholds,
+            // DefaultLoadControl carga sin mirar los bytes mientras haya menos de minBufferMs por
+            // delante (multiplicado por la velocidad si es mayor que 1): con un MP4 de 60 Mbps,
+            // más de 100 MB que, sumados al buffer hacia atrás, acababan en un OutOfMemoryError.
+            // Lo cargado incluye el buffer hacia atrás: si se llega al tope con menos de 0,5 s por
+            // delante, ExoPlayer descarta el buffer hacia atrás y vuelve a preguntar, así que la
+            // reproducción se corta pero no se queda parada.
+            if (getAllocator().getTotalBytesAllocated() >= maxBufferBytes) {
+                return false;
+            }
+            if (bufferingStrategy == BufferingStrategy.BufferingStrategyEnum.DependingOnMemory) {
                 // The goal of this algorithm is to pause video loading (increasing the buffer)
                 // when available memory on device become low.
-                int loadedBytes = getAllocator().getTotalBytesAllocated();
-                boolean isHeapReached = availableHeapInBytes > 0 && loadedBytes >= availableHeapInBytes;
-                if (isHeapReached) {
-                    return false;
-                }
                 long usedMemory = runtime.totalMemory() - runtime.freeMemory();
                 long freeMemory = runtime.maxMemory() - usedMemory;
                 double minBufferMemoryReservePercent = bufferConfig.getMinBufferMemoryReservePercent() != BufferConfig.Companion.getBufferConfigPropUnsetDouble()
