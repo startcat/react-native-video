@@ -1,5 +1,22 @@
 
 
+## [8.5.3](https://github.com/startcat/react-native-video/compare/v8.5.2...v8.5.3) (2026-12-07)
+
+
+### Bug Fixes
+
+* **android:** avisa si con media3 1.4 o superior no se aplica el tope (PLAYER-575) ([d3022e1](https://github.com/startcat/react-native-video/commit/d3022e1f2593b1f5c31407604cd4cce4420bb68e))
+* **android:** deja de cargar si queda poca memoria libre en el heap (PLAYER-575) ([4128838](https://github.com/startcat/react-native-video/commit/412883803e9b10d219142cb8b7d6b9dec6549488))
+* **android:** DependingOnMemory con el suelo de memoria y sin gc() (PLAYER-575) ([dd75b4c](https://github.com/startcat/react-native-video/commit/dd75b4ce746d0b921e8b6d0844a481c235389a4b))
+* **android:** reserva de memoria de DependingOnMemory (PLAYER-575) ([294655a](https://github.com/startcat/react-native-video/commit/294655a5d02c9698e54659f0c4dfd7258c486541))
+* **android:** tope de bytes del buffer según la memoria de la app (PLAYER-575) ([5877c11](https://github.com/startcat/react-native-video/commit/5877c11638ff8ad38f52ea309abc88d5b3c88003))
+
+
+### Performance Improvements
+
+* **ios:** el artwork ya no retrasa la creación del AVPlayerItem (CXF-1529) ([3fef84a](https://github.com/startcat/react-native-video/commit/3fef84ae8fa17e4309ca30c1d0f40ea44a18643e))
+* **player:** monta en cuanto se conoce el estado de Cast (CXF-1529) ([f6de1a4](https://github.com/startcat/react-native-video/commit/f6de1a4222a5f099df1dbb517dd10e05cc7c3c00))
+
 ## [8.5.2](https://github.com/startcat/react-native-video/compare/v8.5.1...v8.5.2) (2026-11-18)
 
 
