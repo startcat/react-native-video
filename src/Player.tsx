@@ -13,6 +13,7 @@ import SystemNavigationBar from "react-native-system-navigation-bar";
 import { PlayerContext } from "./player/core/context";
 import { ComponentLogger, Logger, LoggerFactory } from "./player/features/logger";
 import { type IPlayerProgress, type IPreferencesCommonData } from "./player/types";
+import { isCastStateReady } from "./player/utils/castStateReady";
 import { restoreSystemBarsOnExit } from "./player/utils/systemBarsOnExit";
 import { shouldReportWatchingProgress } from "./player/utils/watchingProgressPolicy";
 
@@ -391,7 +392,11 @@ export function Player(props: PlayerProps): React.ReactElement | null {
 		}
 	};
 
-	if (hasRotated && hasCorrectCastState && isCastActive) {
+	// CXF-1529: se monta en cuanto se conoce el estado de Cast, sin agotar siempre los 200 ms de
+	// initializationDelay; el temporizador queda como red si el estado no llega.
+	const castStateReady = isCastStateReady(hasCorrectCastState, nativeCastState);
+
+	if (hasRotated && castStateReady && isCastActive) {
 		currentLogger.current?.debug("Mounting CastFlavour...");
 		isCasting.current = true;
 		return (
@@ -432,7 +437,7 @@ export function Player(props: PlayerProps): React.ReactElement | null {
 				/>
 			</Suspense>
 		);
-	} else if (hasRotated && hasCorrectCastState && !isCastActive) {
+	} else if (hasRotated && castStateReady && !isCastActive) {
 		currentLogger.current?.debug("Mounting NormalFlavour...");
 		isCasting.current = false;
 		return (
