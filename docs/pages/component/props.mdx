@@ -60,7 +60,7 @@ Adjust the buffer settings. This prop takes an object with one or more of the pr
 | bufferForPlaybackMs               | number | The default duration of media that must be buffered for playback to start or resume following a user action such as a seek, in milliseconds.                                                    |
 | bufferForPlaybackAfterRebufferMs  | number | The default duration of media that must be buffered for playback to resume after a rebuffer, in milliseconds. A rebuffer is defined to be caused by buffer depletion rather than a user action. |
 | backBufferDurationMs              | number | The number of milliseconds of buffer to keep before the current position. This allows rewinding without rebuffering within that duration.                                                       |
-| maxHeapAllocationPercent          | number | The percentage of the app's Java heap (`Runtime.maxMemory()`) that the loaded media can use, back buffer included, between 0 and 1 (default 0.5). Loading stops when it is reached, with any buffering strategy but `DisableBuffering` |
+| maxHeapAllocationPercent          | number | The percentage of the app's Java heap (`Runtime.maxMemory()`) that the loaded media can use, back buffer included, between 0 and 1 (default 0.5). Loading stops when it is reached, with any buffering strategy but `DisableBuffering`. Loading also stops when less than 32 MiB (or 1/8 of the heap, if more) of the Java heap is free, as long as there is enough buffered ahead to resume after a rebuffer (`bufferForPlaybackAfterRebufferMs` + 1 s, times the playback speed) |
 | minBackBufferMemoryReservePercent | number | The percentage of available app memory at which during startup the back buffer will be disabled, between 0 and 1                                                                                |
 | minBufferMemoryReservePercent     | number | The percentage of available app memory to keep in reserve that prevents buffer from using it, between 0 and 1                                                                                   |
 | cacheSizeMB                       | number | Cache size in MB, enabling this to prevent new src requests and save bandwidth while repeating videos, or 0 to disable. Android only.                                                           |
@@ -105,7 +105,7 @@ Configure buffering / data loading strategy.
 
  - **Default (default)**: use exoplayer default loading strategy
  - **DisableBuffering**: never try to buffer more than needed. Be carefull using this value will stop playback. To be used with care.
- - **DependingOnMemory**: use exoplayer default strategy, but stop buffering and starts gc if available memory is low |
+ - **DependingOnMemory**: use exoplayer default strategy, but also stop buffering when free memory goes below `minBufferMemoryReservePercent`, as long as there is enough buffered ahead to resume after a rebuffer (`bufferForPlaybackAfterRebufferMs` + 1 s, times the playback speed). It no longer calls the garbage collector.
 
 ### `chapters`
 
