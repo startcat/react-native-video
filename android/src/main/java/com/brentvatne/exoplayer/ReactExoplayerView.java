@@ -45,6 +45,7 @@ import androidx.media3.common.C;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.Format;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.MediaLibraryInfo;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.Metadata;
 import androidx.media3.common.PlaybackException;
@@ -863,6 +864,25 @@ public class ReactExoplayerView extends FrameLayout implements
         return (long) (maxHeapBytes * percent);
     }
 
+    // PLAYER-575: MediaLibraryInfo.VERSION_INT de media3 1.4.0-alpha01 es 1004000001 (tres cifras
+    // por componente, una por la fase y dos por el número: la 1.2.1 es 1002001300)
+    private static final int MEDIA3_1_4_VERSION_INT = 1_004_000_000;
+
+    /*
+     * PLAYER-575: versión de media3 con la que corre la app, o -1 si no se puede leer.
+     * MediaLibraryInfo.VERSION_INT es una constante y javac copia su valor al compilar. Este módulo
+     * se compila contra la media3 del fork (RNVideo_media3Version, hoy 1.1.1) y no contra la que
+     * resuelve la app (hoy 1.2.1), así que una comparación directa miraría siempre la del fork. Se
+     * lee por reflexión. En release, R8 puede haber quitado el campo: entonces no se avisa.
+     */
+    static int runtimeMedia3VersionInt() {
+        try {
+            return MediaLibraryInfo.class.getField("VERSION_INT").getInt(null);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return -1;
+        }
+    }
+
     // PLAYER-575: el mismo valor que recibe DefaultLoadControl, para calcular el suelo de memoria
     private static int resolveBufferForPlaybackAfterRebufferMs(BufferConfig config) {
         return config.getBufferForPlaybackAfterRebufferMs() != BufferConfig.Companion.getBufferConfigPropUnsetInt()
@@ -899,6 +919,18 @@ public class ReactExoplayerView extends FrameLayout implements
             bufferForPlaybackAfterRebufferMs = resolveBufferForPlaybackAfterRebufferMs(config);
             DebugLog.d(TAG, "Tope del buffer: " + (maxBufferBytes >> 20) + " MB de un heap de "
                     + (runtime.maxMemory() >> 20) + " MB");
+            // PLAYER-575: desde media3 1.4, DefaultLoadControl sobrescribe
+            // shouldContinueLoading(LoadControl.Parameters) y ya no llama a la de tres argumentos,
+            // que es la que sobrescribe esta clase.
+            int media3VersionInt = runtimeMedia3VersionInt();
+            if (media3VersionInt >= MEDIA3_1_4_VERSION_INT) {
+                DebugLog.e(TAG, "PLAYER-575: con media3 " + (media3VersionInt / 1_000_000_000) + "."
+                        + (media3VersionInt / 1_000_000 % 1000) + "." + (media3VersionInt / 1000 % 1000)
+                        + ", ExoPlayer ya no llama a RNVLoadControl.shouldContinueLoading(long, long, float):"
+                        + " NO se aplican el tope de bytes del buffer, la comprobación de memoria libre ni"
+                        + " las estrategias DisableBuffering y DependingOnMemory. Hay que pasar"
+                        + " RNVLoadControl a shouldContinueLoading(LoadControl.Parameters).");
+            }
         }
 
         /*
