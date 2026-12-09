@@ -1,5 +1,12 @@
 
 
+## [8.5.4](https://github.com/startcat/react-native-video/compare/v8.5.3...v8.5.4) (2026-12-09)
+
+
+### Bug Fixes
+
+* **ios:** el botón de AirPlay vuelve a abrir el selector en iOS 27.2 (RFEF-277) ([6289ceb](https://github.com/startcat/react-native-video/commit/6289ceb6396acb971ccfd4d8ffcc0158002ef2b9))
+
 ## [8.5.3](https://github.com/startcat/react-native-video/compare/v8.5.2...v8.5.3) (2026-12-07)
 
 
