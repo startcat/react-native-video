@@ -3,19 +3,19 @@ import { Platform } from "react-native";
 import { Button } from "../button";
 import { COLOR } from "../../../../../theme";
 import { type AirplayCastButtonProps, BUTTON_SIZE, CONTROL_ACTION } from "../../../../../types";
+import { showAirplayRoutePicker } from "../../../../../utils/airplayRoutePicker";
 
 // react-airplay@2 migró a TurboModuleRegistry.getEnforcing("NativeAirplay") al
 // cargar el módulo, lo que crashea en Android (AirPlay es iOS-only). Conditional
 // require evita que el JS de react-airplay se evalúe en Android.
+// De react-airplay solo se usa el icono: el selector lo abre showAirplayRoutePicker,
+// porque showRoutePicker de react-airplay no abre nada desde iOS 27.2.
 type AirplayApi = {
-	showRoutePicker: (options?: { prioritizesVideoDevices?: boolean }) => void;
 	AirplayButton: React.ComponentType<any>;
 };
 const airplayApi: AirplayApi =
-	Platform.OS === "ios"
-		? require("react-airplay")
-		: { showRoutePicker: () => {}, AirplayButton: () => null };
-const { showRoutePicker, AirplayButton: NativeAirplayButton } = airplayApi;
+	Platform.OS === "ios" ? require("react-airplay") : { AirplayButton: () => null };
+const { AirplayButton: NativeAirplayButton } = airplayApi;
 
 const AirplayButton = ({
 	accessibilityLabel = "Airplay",
@@ -24,7 +24,9 @@ const AirplayButton = ({
 	const id = useMemo(() => CONTROL_ACTION.AIRPLAY, []);
 
 	const handlePress = useCallback(() => {
-		showRoutePicker({ prioritizesVideoDevices: true });
+		showAirplayRoutePicker({ prioritizesVideoDevices: true }).catch((error: unknown) => {
+			console.warn("[AirplayButton] No se ha podido abrir el selector de AirPlay", error);
+		});
 	}, []);
 
 	const airplayButtonProps = useMemo(
