@@ -116,7 +116,7 @@ CONTROL_ACTION.AIRPLAY = 'airplay'
 
 // Se ejecuta automáticamente al presionar el botón
 const handleAirplayPress = () => {
-  showRoutePicker({ prioritizesVideoDevices: true });
+  showAirplayRoutePicker({ prioritizesVideoDevices: true });
 };
 ```
 
@@ -142,18 +142,18 @@ const CustomAirplayButton = () => {
 />
 ```
 
-### 2. Detección de dispositivos
+### 2. Abrir el selector de dispositivos
 
 ```javascript
-import { showRoutePicker } from 'react-airplay';
+import { showAirplayRoutePicker } from 'react-native-video';
 
 // Mostrar selector de dispositivos manualmente
 const showAirplayPicker = () => {
-  showRoutePicker({
-    prioritizesVideoDevices: true
-  });
+  showAirplayRoutePicker({ prioritizesVideoDevices: true }).catch(() => {});
 };
 ```
+
+No uses `showRoutePicker` de `react-airplay` (1.2 y 2.0): simula un toque en un `AVRoutePickerView` que no está en ninguna ventana y, desde iOS 27.2 con el ciclo de vida UIScene, no abre nada. `showAirplayRoutePicker` hace lo mismo colgando el selector de la ventana de la escena activa. Fuera de iOS no hace nada. `react-airplay` sigue siendo necesario para el icono (`AirplayButton`) y para los hooks de rutas y conectividad.
 
 ### 3. Eventos de conectividad
 
