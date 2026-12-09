@@ -1,4 +1,5 @@
 export * from "./ads";
+export * from "./airplayRoutePicker";
 export * from "./connectionType";
 export * from "./drm";
 export * from "./menu";
