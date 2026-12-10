@@ -1,5 +1,13 @@
 
 
+## [8.5.6](https://github.com/startcat/react-native-video/compare/v8.5.5...v8.5.6) (2026-12-10)
+
+
+### Bug Fixes
+
+* **analytics:** el plugin tardío recibe el corte en curso y no toma el tick del anuncio (PLAYER-580) ([01bb020](https://github.com/startcat/react-native-video/commit/01bb0209d4e2b0c70e6a849b8300cc791d75170d)), closes [#38](https://github.com/startcat/react-native-video/issues/38)
+* **analytics:** los plugins que llegan con el vídeo en marcha empiezan a medir (PLAYER-580) ([b81ebb1](https://github.com/startcat/react-native-video/commit/b81ebb1879aa19ad2329944817c30f0b883cc3fa))
+
 ## [8.5.5](https://github.com/startcat/react-native-video/compare/v8.5.4...v8.5.5) (2026-12-10)
 
 
