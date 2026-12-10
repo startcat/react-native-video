@@ -42,6 +42,8 @@ public class ReactExoplayerViewManager extends ViewGroupManager<ReactExoplayerVi
     private static final String PROP_SRC = "src";
     private static final String PROP_AD_TAG_URL = "adTagUrl";
     private static final String PROP_AD_LANGUAGE = "adLanguage";
+    private static final String PROP_AD_VAST_LOAD_TIMEOUT_MS = "adVastLoadTimeoutMs";
+    private static final String PROP_AD_MEDIA_LOAD_TIMEOUT_MS = "adMediaLoadTimeoutMs";
     private static final String PROP_DRM = "drm";
     private static final String PROP_DRM_TYPE = "type";
     private static final String PROP_DRM_LICENSE_SERVER = "licenseServer";
@@ -169,7 +171,8 @@ public class ReactExoplayerViewManager extends ViewGroupManager<ReactExoplayerVi
             return;
         }
 
-        Uri adTagUrl = Uri.parse(uriString);
+        // PLAYER-584: un VAST/VMAP en línea (data:) se pasa a base64 para que media3 lo lea bien
+        Uri adTagUrl = Uri.parse(AdTagDataUri.normalize(uriString));
 
         videoView.setAdTagUrl(adTagUrl);
     }
@@ -177,6 +180,17 @@ public class ReactExoplayerViewManager extends ViewGroupManager<ReactExoplayerVi
     @ReactProp(name = PROP_AD_LANGUAGE)
     public void setAdLanguage(final ReactExoplayerView videoView, final String language) {
         videoView.setAdLanguage(TextUtils.isEmpty(language) ? null : language);
+    }
+
+    // PLAYER-584: tiempos de IMA en ms; 0 (o sin la prop) = el de IMA
+    @ReactProp(name = PROP_AD_VAST_LOAD_TIMEOUT_MS, defaultInt = 0)
+    public void setAdVastLoadTimeoutMs(final ReactExoplayerView videoView, final int timeoutMs) {
+        videoView.setAdVastLoadTimeoutMs(timeoutMs);
+    }
+
+    @ReactProp(name = PROP_AD_MEDIA_LOAD_TIMEOUT_MS, defaultInt = 0)
+    public void setAdMediaLoadTimeoutMs(final ReactExoplayerView videoView, final int timeoutMs) {
+        videoView.setAdMediaLoadTimeoutMs(timeoutMs);
     }
 
     @ReactProp(name = PROP_RESIZE_MODE)

@@ -95,6 +95,9 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
     /* IMA Ads */
     private var _adTagUrl: String?
     private var _adLanguage: String?
+    // PLAYER-584: tiempos de IMA en ms; 0 = el de IMA
+    private var _adVastLoadTimeoutMs: Double = 0
+    private var _adMediaLoadTimeoutMs: Double = 0
     #if RNUSE_GOOGLE_IMA
         private var _imaAdsManager: RCTIMAAdsManager!
         /* Playhead used by the SDK to track content video progress and insert mid-rolls. */
@@ -1469,6 +1472,24 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
     @objc
     func setAdLanguage(_ adLanguage: String!) {
         _adLanguage = adLanguage
+    }
+
+    func getAdVastLoadTimeoutMs() -> Double {
+        return _adVastLoadTimeoutMs
+    }
+
+    @objc
+    func setAdVastLoadTimeoutMs(_ adVastLoadTimeoutMs: Double) {
+        _adVastLoadTimeoutMs = adVastLoadTimeoutMs
+    }
+
+    func getAdMediaLoadTimeoutMs() -> Double {
+        return _adMediaLoadTimeoutMs
+    }
+
+    @objc
+    func setAdMediaLoadTimeoutMs(_ adMediaLoadTimeoutMs: Double) {
+        _adMediaLoadTimeoutMs = adMediaLoadTimeoutMs
     }
 
     #if RNUSE_GOOGLE_IMA

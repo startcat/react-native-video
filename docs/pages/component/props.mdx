@@ -6,6 +6,15 @@ This page shows the list of available properties to configure player
 
 ## Details
 
+### `adMediaLoadTimeoutMs`
+
+<PlatformsList types={['Android', 'iOS']} />
+
+Maximum time, in milliseconds, for IMA to load an ad media file. When it runs out, IMA skips that ad and plays the next one in the pod, if any. Omitted or `0`: the IMA default (8 s).
+
+- Android: `ImaAdsLoader.Builder.setMediaLoadTimeoutMs`, read when the ads loader is created.
+- iOS: `IMAAdsRenderingSettings.loadVideoTimeout`, read when the ads manager is created.
+
 ### `adTagUrl`
 
 <PlatformsList types={['Android', 'iOS']} />
@@ -18,7 +27,18 @@ Example:
 adTagUrl="https://pubads.g.doubleclick.net/gampad/ads?iu=/21775744923/external/vmap_ad_samples&sz=640x480&cust_params=sample_ar%3Dpremidpostoptimizedpodbumper&ciu_szs=300x250&gdfp_req=1&ad_rule=1&output=vmap&unviewed_position_start=1&env=vp&impl=s&cmsid=496&vid=short_onecue&correlator="
 ```
 
+It can also be a `data:` URI ([RFC 2397](https://www.rfc-editor.org/rfc/rfc2397)) with the VAST or VMAP response inline, in UTF-8, either base64 (`data:application/xml;base64,…`) or percent-encoded (`data:application/xml,` + `encodeURIComponent(xml)`). See [inline VAST or VMAP](/component/ads#inline-vast-or-vmap).
+
 Note: You need enable IMA SDK in gradle or pod file - [enable client side ads insertion](/installation)
+
+### `adVastLoadTimeoutMs`
+
+<PlatformsList types={['Android', 'iOS']} />
+
+Maximum time, in milliseconds, for IMA to load a VAST response: the ad tag request and every wrapper, also the ad tags inside an inline VMAP. Omitted or `0`: the IMA default.
+
+- Android: `ImaAdsLoader.Builder.setVastLoadTimeoutMs`, read when the ads loader is created.
+- iOS: `IMAAdsRequest.vastLoadTimeout`, read when the ad request is made.
 
 ### `allowsExternalPlayback`
 
