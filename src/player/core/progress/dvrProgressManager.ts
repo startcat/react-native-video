@@ -525,9 +525,7 @@ export class DVRProgressManagerClass extends BaseProgressManager {
 	 */
 	cancelDeferredGoToLive(): void {
 		if (this._needsInitialGoToLive) {
-			this._currentLogger?.info(
-				"cancelDeferredGoToLive: Cancelled deferred goToLive (Cast receiver starts at live edge)"
-			);
+			this._currentLogger?.info("cancelDeferredGoToLive: Cancelled deferred goToLive");
 			this._needsInitialGoToLive = false;
 		}
 	}

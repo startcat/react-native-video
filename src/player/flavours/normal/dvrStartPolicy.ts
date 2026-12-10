@@ -31,3 +31,16 @@ export const shouldArmInitialGoToLive = ({
 	platformOS === "ios" &&
 	!isFakeVOD &&
 	(playbackType === undefined || playbackType === DVR_PLAYBACK_TYPE.WINDOW);
+
+/**
+ * En `handleOnLoad`: un falso VOD no va al directo. Si los manifests llegan después de montar el
+ * player, el gestor se crea sin fuente (no se sabe si es un falso VOD) y `reset()` lo arma igual
+ * en `onSourceChanged`; aquí se cancela con `cancelDeferredGoToLive()`.
+ */
+export const shouldCancelInitialGoToLiveOnLoad = ({
+	isDVR,
+	isFakeVOD,
+}: {
+	isDVR?: boolean;
+	isFakeVOD?: boolean;
+}): boolean => !!isDVR && !!isFakeVOD;

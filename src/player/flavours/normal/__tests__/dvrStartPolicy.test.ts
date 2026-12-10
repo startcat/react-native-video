@@ -1,5 +1,5 @@
 import { DVR_PLAYBACK_TYPE } from "../../../core/progress/types/enums";
-import { shouldArmInitialGoToLive } from "../dvrStartPolicy";
+import { shouldArmInitialGoToLive, shouldCancelInitialGoToLiveOnLoad } from "../dvrStartPolicy";
 
 /**
  * Arranque de un directo con DVR en el flavour normal — PLAYER-588.
@@ -46,5 +46,24 @@ describe("dvrStartPolicy — shouldArmInitialGoToLive", () => {
 
 	it("en un falso VOD no: es un tramo cerrado y debe empezar donde empieza", () => {
 		expect(shouldArmInitialGoToLive({ platformOS: "ios", isFakeVOD: true })).toBe(false);
+	});
+});
+
+/**
+ * Si los manifests llegan después de montar el player, el gestor se crea sin fuente y no sabe si
+ * es un falso VOD (y `reset()` en `onSourceChanged` lo arma igual). `handleOnLoad` lo cancela.
+ */
+describe("dvrStartPolicy — shouldCancelInitialGoToLiveOnLoad", () => {
+	it("cancela en un falso VOD con DVR", () => {
+		expect(shouldCancelInitialGoToLiveOnLoad({ isDVR: true, isFakeVOD: true })).toBe(true);
+	});
+
+	it("no cancela en un directo con DVR", () => {
+		expect(shouldCancelInitialGoToLiveOnLoad({ isDVR: true, isFakeVOD: false })).toBe(false);
+		expect(shouldCancelInitialGoToLiveOnLoad({ isDVR: true })).toBe(false);
+	});
+
+	it("sin DVR no hay nada que cancelar", () => {
+		expect(shouldCancelInitialGoToLiveOnLoad({ isDVR: false, isFakeVOD: true })).toBe(false);
 	});
 });

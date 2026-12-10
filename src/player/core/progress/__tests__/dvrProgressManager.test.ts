@@ -96,6 +96,16 @@ describe("DVRProgressManagerClass — goToLive en la primera carga (PLAYER-588)"
 		expect(onSeekRequest).toHaveBeenCalledWith(0);
 	});
 
+	it("cancelDeferredGoToLive() quita el goToLive inicial antes del primer dato (falso VOD)", async () => {
+		const { manager, onSeekRequest, tick } = createManager({ initialGoToLive: true });
+
+		manager.cancelDeferredGoToLive();
+		await tick({ currentTime: 0 });
+		await tick({ currentTime: 1 });
+
+		expect(onSeekRequest).not.toHaveBeenCalled();
+	});
+
 	it("reset() sigue armando el goToLive diferido (cambio de fuente)", async () => {
 		const { manager, onSeekRequest, tick } = createManager();
 
