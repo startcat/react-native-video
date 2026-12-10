@@ -770,6 +770,11 @@ export class AdEventsHandler {
 
 	getIsAdPlaying = () => this.isAdPlaying;
 	getCurrentAdId = () => this.currentAdId;
+	// PLAYER-585: al soltar el reproductor, el AD_BREAK_FETCH_ERROR que esperaba su LOG no sale.
+	destroy = () => {
+		this.cancelPendingFetchError();
+	};
+
 	getCurrentAdBreakId = () => this.currentAdBreakId;
 	getCurrentAdBreakBegin = () => this.currentAdBreakBegin;
 	getCurrentAdBegin = () => this.currentAdBegin;

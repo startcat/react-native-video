@@ -957,9 +957,7 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 					isLiveEdgePosition: data.isLiveEdgePosition,
 					playbackType: data.playbackType,
 					// Buffer VOD: solo cuando NO es DVR (escala coherente con el slider VOD).
-					buffered: sourceRef.current?.isDVR
-						? undefined
-						: playableDurationRef.current,
+					buffered: sourceRef.current?.isDVR ? undefined : playableDurationRef.current,
 				};
 				const nextPlaybackType = data.playbackType;
 				scheduleProgressStateUpdate(() => {
@@ -2259,8 +2257,23 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 			// Notificar cambio de estado de anuncios
 			props.events?.onChangeCommonData?.({ isPlayingAd: true });
 			props.events?.onAdPlayingChange?.(true);
+			// PLAYER-587: el postroll (podIndex -1 o timeOffset negativo) llega con el contenido
+			// acabado. Su posición (el final) no se restaura: tras volver atrás o repetir, el
+			// restore post-anuncio de handleOnProgress mandaba el reproductor otra vez al final.
+			const adPod = e.data as { podIndex?: unknown; timeOffset?: unknown } | undefined;
+			const isPostrollAd =
+				Number(adPod?.podIndex) === -1 ||
+				(adPod?.timeOffset != null && Number(adPod.timeOffset) < 0);
+			if (isPostrollAd) {
+				preAdContentPositionRef.current = -1;
+			}
 			// Save VOD content position before ad takes over (iOS only)
-			if (Platform.OS === "ios" && !sourceRef.current?.isLive && !sourceRef.current?.isDVR) {
+			if (
+				!isPostrollAd &&
+				Platform.OS === "ios" &&
+				!sourceRef.current?.isLive &&
+				!sourceRef.current?.isDVR
+			) {
 				// Use lastContentCurrentTimeRef if it has a meaningful value (updated by onProgress or onLoad).
 				// Fallback: use sourceRef startPosition (immutable, set once at source creation) divided by 1000
 				// because startPosition is in ms and refs are in seconds.

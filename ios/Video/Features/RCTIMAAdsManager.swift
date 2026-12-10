@@ -247,8 +247,11 @@
             // Restore track criteria in case ContentPause was called before the error
             // (if not, restoreTrackCriteriaAfterAd is a no-op since _saved* are nil)
             _video.restoreTrackCriteriaAfterAd()
-            // Fall back to playing content
-            _video.setPaused(false)
+            // PLAYER-587: the ad is over. With _adPlaying still true, setPaused(false) resumed the
+            // ad instead of the content, and every later seek left the content paused.
+            _video.setAdPlaying(false)
+            // Fall back to playing content (not an ended one: same as after a post-roll)
+            _video.resumeContentAfterAd()
         }
 
         func adsManagerDidRequestContentPause(_: IMAAdsManager) {
@@ -268,7 +271,7 @@
             // via handleTracksChange KVO, which would cause the ad to freeze.
             _video?.saveAndClearTrackCriteriaForAd()
             // Pause the content for the SDK to play ads.
-            _video?.setPaused(true)
+            _video?.pauseContentForAd()
             _video?.setAdPlaying(true)
         }
 
@@ -280,10 +283,9 @@
             _video?.restoreTrackCriteriaAfterAd()
             // PLAYER-587: after a post-roll the content has already ended. Playing it again
             // made NPAW open a third view that kept pinging, and JS got a second end. The
-            // event below still goes out, so JS closes the break.
-            if _video?.contentReachedEnd() != true {
-                _video?.setPaused(false)
-            }
+            // event below still goes out, so JS closes the break. resumeContentAfterAd puts
+            // back the paused state JS had, without play(), so a later seek or replay plays.
+            _video?.resumeContentAfterAd()
             // Unregister friendly obstructions to ensure touch events pass through
             unregisterAllFriendlyObstructions()
             

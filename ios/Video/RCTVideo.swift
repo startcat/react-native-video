@@ -109,6 +109,10 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
     // to resume the content; playing an ended item again made NPAW open a third view.
     // Cleared by a new source and by a seek.
     private var _contentReachedEnd = false
+    // PLAYER-587: _paused as JS left it before IMA paused the content for an ad. IMA's pause
+    // sets _paused to true; when the content is not resumed (post-roll after the end), it is
+    // put back without play(), or a later seek/replay stayed paused while JS thought it played.
+    private var _pausedBeforeAd: Bool?
     private var _savedAudioTrackCriteria: SelectedTrackCriteria?
     private var _savedTextTrackCriteria: SelectedTrackCriteria?
 
@@ -1127,7 +1131,11 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
         setResizeMode(_resizeMode)
         setRepeat(_repeat)
         setControls(_controls)
-        setPaused(_paused)
+        // PLAYER-587: not during an ad (setPaused(true) would pause the ad: muting, volume, rate
+        // or coming back from background froze a mid-roll), and not on an ended item.
+        if !_adPlaying && !_contentReachedEnd {
+            setPaused(_paused)
+        }
         setAllowsExternalPlayback(_allowsExternalPlayback)
     }
 
@@ -1510,13 +1518,28 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
             return _contentPlayhead
         }
     #endif
-    /// PLAYER-587: whether the content reached its end and has not been restarted since.
-    func contentReachedEnd() -> Bool {
-        _contentReachedEnd
-    }
-
     func setAdPlaying(_ adPlaying: Bool) {
         _adPlaying = adPlaying
+    }
+
+    /// PLAYER-587: IMA pauses the content for an ad; remember how JS had it first.
+    func pauseContentForAd() {
+        if _pausedBeforeAd == nil {
+            _pausedBeforeAd = _paused
+        }
+        setPaused(true)
+    }
+
+    /// PLAYER-587: back from an ad. With the content ended (post-roll), only the paused state
+    /// goes back, without play(); otherwise the content resumes as before.
+    func resumeContentAfterAd() {
+        let pausedBefore = _pausedBeforeAd ?? false
+        _pausedBeforeAd = nil
+        if _contentReachedEnd {
+            _paused = pausedBefore
+        } else {
+            setPaused(false)
+        }
     }
 
     func saveAndClearTrackCriteriaForAd() {
