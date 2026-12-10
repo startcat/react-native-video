@@ -293,15 +293,18 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
     @objc
     func applicationDidBecomeActive(notification _: NSNotification!) {
         let isExternalPlaybackActive = _player?.isExternalPlaybackActive ?? false
-        if _playInBackground || _playWhenInactive || !_isPlaying || isExternalPlaybackActive { return }
 
         #if RNUSE_GOOGLE_IMA
-        // Resumir el IMA SDK si había un anuncio pausado y el player no está en pausa
-        if _adPlaying && !_paused {
+        // IMA pausa el anuncio al perder el foco (captura de pantalla, centro de control, avisos
+        // del sistema). Durante el anuncio el contenido está parado (_isPlaying false), así que
+        // esto tiene que ir antes de la guarda de abajo o el anuncio se queda congelado.
+        if _adPlaying && !_paused && !isPipSetup() {
             _imaAdsManager.getAdsManager()?.resume()
             return // No resumir el player principal durante ads
         }
         #endif
+
+        if _playInBackground || _playWhenInactive || !_isPlaying || isExternalPlaybackActive { return }
 
         // Resume the player or any other tasks that should continue when the app becomes active.
         _player?.play()
