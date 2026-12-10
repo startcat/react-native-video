@@ -57,18 +57,45 @@ describe("plugins registrados con la sesion ya abierta (EITB-1702)", () => {
  */
 
 type FakePlugin = ReturnType<typeof buildPluginV2>;
+type Registrable = { on?: unknown; destroy: () => void };
 
 const buildBus = () => {
-	const plugins: FakePlugin[] = [];
+	let plugins: Registrable[] = [];
 	return {
-		addPlugin: (plugin: FakePlugin) => plugins.push(plugin),
+		addPlugin: (plugin: Registrable) => plugins.push(plugin),
 		on: jest.fn((event: string, payload: unknown) =>
-			plugins.forEach(plugin => plugin.on(event, payload))
+			plugins.forEach(plugin => {
+				if (typeof plugin.on === "function") {
+					plugin.on(event, payload);
+				}
+			})
 		),
+		destroy: () => {
+			plugins.forEach(plugin => plugin.destroy());
+			plugins = [];
+		},
 	};
 };
 
 type Bus = ReturnType<typeof buildBus>;
+
+// Como toLegacyPlugin de los paquetes de Youbora y Comscore: metodos con nombre
+// que llaman al on() del plugin envuelto, y sin on() propio.
+const toLegacyPlugin = (v2: FakePlugin) => ({
+	name: v2.name,
+	version: v2.version,
+	destroy: () => v2.destroy(),
+	onCreatePlaybackSession: () => v2.on("onCreatePlaybackSession", undefined),
+	onSourceChange: () => v2.on("onSourceChange", undefined),
+	onMetadataLoaded: (p: unknown) => v2.on("onMetadataLoaded", p),
+	onDurationChange: (p: unknown) => v2.on("onDurationChange", p),
+	onPositionUpdate: (p: unknown) => v2.on("onPositionUpdate", p),
+	onProgress: (p: unknown) => v2.on("onProgress", p),
+	onPlay: () => v2.on("onPlay", undefined),
+	onBufferStart: () => v2.on("onBufferStart", undefined),
+	onAdBreakBegin: (p: unknown) => v2.on("onAdBreakBegin", p),
+	onAdBegin: (p: unknown) => v2.on("onAdBegin", p),
+});
 
 const loadData = (durationSec: number) =>
 	({
@@ -94,10 +121,15 @@ const eventsOf = (plugin: FakePlugin) => plugin.on.mock.calls.map(([event]) => e
 const countOf = (plugin: FakePlugin, event: string) =>
 	eventsOf(plugin).filter(name => name === event).length;
 
-// Lo que hace useVideoAnalytics al cambiar la lista: registrar y poner al dia.
-const registerLate = (bus: Bus, adapter: VideoEventsAdapter, plugin: FakePlugin) => {
-	bus.addPlugin(plugin);
-	adapter.primeLateRegisteredPlugins([plugin as never]);
+const busCount = (bus: Bus, event: string) =>
+	bus.on.mock.calls.filter(([name]) => name === event).length;
+
+// Lo que hace useVideoAnalytics al cambiar la lista: destruir los que habia,
+// registrar los nuevos y ponerlos al dia.
+const registerLate = (bus: Bus, adapter: VideoEventsAdapter, ...plugins: Registrable[]) => {
+	bus.destroy();
+	plugins.forEach(bus.addPlugin);
+	adapter.primeLateRegisteredPlugins(plugins as never);
 };
 
 // Sesion arrancada con el contenido sonando en el segundo 42 de 600.
@@ -115,11 +147,19 @@ const startPlayingContent = () => {
 	return { bus, adapter, original };
 };
 
+// Corte de midroll abierto en el segundo 42. En la A15 sale un tick con la
+// posicion y la duracion del anuncio antes de STARTED (PLAYER-538).
+const openMidroll = (adapter: VideoEventsAdapter) => {
+	adapter.onReceiveAdEvent(adEvent("CONTENT_PAUSE_REQUESTED"));
+	adapter.onProgress(tick(0.3, 15));
+	adapter.onReceiveAdEvent(adEvent("STARTED", { adId: "a1", duration: "15" }));
+};
+
 describe("plugins que llegan con el video en marcha (PLAYER-580)", () => {
 	it("con el contenido sonando reciben la fuente, la duracion, la posicion y onPlay", () => {
 		const { bus, adapter, original } = startPlayingContent();
-		const callsBefore = original.on.mock.calls.length;
 		const busCallsBefore = bus.on.mock.calls.length;
+		const originalCallsBefore = original.on.mock.calls.length;
 
 		const tardio = buildPluginV2();
 		registerLate(bus, adapter, tardio);
@@ -136,9 +176,10 @@ describe("plugins que llegan con el video en marcha (PLAYER-580)", () => {
 			],
 			["onPlay", undefined],
 		]);
-		// Nada por el bus: los que ya estaban no reciben nada nuevo.
+		// Nada por el bus: ponerse al dia no repite eventos a nadie mas.
 		expect(bus.on.mock.calls.length).toBe(busCallsBefore);
-		expect(original.on.mock.calls.length).toBe(callsBefore);
+		expect(original.destroy).toHaveBeenCalledTimes(1);
+		expect(original.on.mock.calls.length).toBe(originalCallsBefore);
 	});
 
 	it("en un directo sin duracion anunciada tambien reciben onPlay", () => {
@@ -162,6 +203,20 @@ describe("plugins que llegan con el video en marcha (PLAYER-580)", () => {
 		]);
 	});
 
+	it("con el contenido rebufferizando reciben onBufferStart despues de onPlay", () => {
+		const { bus, adapter } = startPlayingContent();
+		// iOS: isPlaying no baja durante el rebuffer.
+		adapter.onBuffer({ isBuffering: true } as never);
+
+		const tardio = buildPluginV2();
+		registerLate(bus, adapter, tardio);
+
+		expect(eventsOf(tardio).slice(-2)).toEqual(["onPlay", "onBufferStart"]);
+
+		adapter.onBuffer({ isBuffering: false } as never);
+		expect(eventsOf(tardio).slice(-1)).toEqual(["onBufferStop"]);
+	});
+
 	it("con el contenido en pausa no reciben onPlay hasta que se reanuda", () => {
 		const { bus, adapter } = startPlayingContent();
 		adapter.onPlaybackStateChanged({ isPlaying: false } as never);
@@ -183,35 +238,53 @@ describe("plugins que llegan con el video en marcha (PLAYER-580)", () => {
 		expect(countOf(tardio, "onPlay")).toBe(1);
 	});
 
-	it("durante un anuncio no reciben onPlay hasta el primer tick del contenido", () => {
-		const { bus, adapter, original } = startPlayingContent();
+	it("durante un anuncio reciben su corte y su anuncio, y onPlay con el primer tick del contenido", () => {
+		const { bus, adapter } = startPlayingContent();
 		// Android: ExoPlayer reproduce el anuncio, isPlaying no cambia en el corte.
-		adapter.onReceiveAdEvent(adEvent("CONTENT_PAUSE_REQUESTED"));
-		adapter.onReceiveAdEvent(adEvent("STARTED", { adId: "a1", duration: "15" }));
+		openMidroll(adapter);
 
 		const tardio = buildPluginV2();
 		registerLate(bus, adapter, tardio);
 
-		expect(eventsOf(tardio)).toEqual([
-			"onCreatePlaybackSession",
-			"onSourceChange",
-			"onMetadataLoaded",
-			"onDurationChange",
+		expect(tardio.on.mock.calls.slice(4)).toEqual([
+			["onAdBreakBegin", expect.objectContaining({ adBreakId: expect.any(String) })],
+			["onAdBegin", expect.objectContaining({ adId: "a1", adDuration: 15000 })],
 		]);
+		expect(eventsOf(tardio)).not.toContain("onPlay");
 
 		adapter.onProgress(tick(5, 15));
 		adapter.onReceiveAdEvent(adEvent("COMPLETED"));
 		adapter.onReceiveAdEvent(adEvent("CONTENT_RESUME_REQUESTED"));
 		expect(countOf(tardio, "onPlay")).toBe(0);
+		expect(eventsOf(tardio).slice(-3)).toEqual(["onAdEnd", "onAdBreakEnd", "onContentResume"]);
 
-		const originalPlays = countOf(original, "onPlay");
+		const busPlays = busCount(bus, "onPlay");
 		adapter.onProgress(tick(42));
 
 		expect(eventsOf(tardio).slice(-3)).toEqual(["onPositionUpdate", "onProgress", "onPlay"]);
-		expect(countOf(original, "onPlay")).toBe(originalPlays);
+		// Ese onPlay es solo suyo: no sale por el bus.
+		expect(busCount(bus, "onPlay")).toBe(busPlays);
 
 		adapter.onProgress(tick(43));
 		expect(countOf(tardio, "onPlay")).toBe(1);
+	});
+
+	it("tras el corte no reciben como contenido el tick del anuncio previo a STARTED", () => {
+		const { bus, adapter } = startPlayingContent();
+		openMidroll(adapter);
+		adapter.onReceiveAdEvent(adEvent("COMPLETED"));
+		adapter.onReceiveAdEvent(adEvent("CONTENT_RESUME_REQUESTED"));
+
+		// Llega antes del primer tick del contenido.
+		const tardio = buildPluginV2();
+		registerLate(bus, adapter, tardio);
+
+		expect(tardio.on).toHaveBeenCalledWith("onPositionUpdate", {
+			position: 42000,
+			duration: 600000,
+			bufferedPosition: 600000,
+		});
+		expect(eventsOf(tardio).slice(-1)).toEqual(["onPlay"]);
 	});
 
 	it("si el contenido vuelve con un onPlay para todos, no reciben otro", () => {
@@ -242,21 +315,66 @@ describe("plugins que llegan con el video en marcha (PLAYER-580)", () => {
 		adapter.onReceiveAdEvent(adEvent("STARTED", { adId: "pre1" }));
 		adapter.onReceiveAdEvent(adEvent("COMPLETED"));
 
-		// Entre dos anuncios del pod: el corte sigue abierto.
+		// Entre dos anuncios del pod: el corte sigue abierto, no suena ninguno.
 		const tardio = buildPluginV2();
 		registerLate(bus, adapter, tardio);
-		expect(eventsOf(tardio)).toEqual(["onCreatePlaybackSession", "onSourceChange"]);
+		expect(eventsOf(tardio)).toEqual([
+			"onCreatePlaybackSession",
+			"onSourceChange",
+			"onAdBreakBegin",
+		]);
 
 		adapter.onReceiveAdEvent(adEvent("STARTED", { adId: "pre2" }));
 		adapter.onReceiveAdEvent(adEvent("COMPLETED"));
 		adapter.onReceiveAdEvent(adEvent("CONTENT_RESUME_REQUESTED"));
 		adapter.onLoad(loadData(600));
 		expect(countOf(tardio, "onPlay")).toBe(0);
-		expect(eventsOf(tardio)).toContain("onAdBreakEnd");
 
 		adapter.onProgress(tick(0.5));
 		expect(eventsOf(tardio).slice(-1)).toEqual(["onPlay"]);
 		expect(countOf(tardio, "onPlay")).toBe(1);
+	});
+
+	it("en el preroll de iOS, con el tick antes del play, reciben un solo onPlay", () => {
+		const bus = buildBus();
+		const adapter = new VideoEventsAdapter(bus as never);
+		bus.addPlugin(buildPluginV2());
+		adapter.onLoadStart({} as never);
+		adapter.onReceiveAdEvent(adEvent("CONTENT_PAUSE_REQUESTED"));
+		adapter.onReceiveAdEvent(adEvent("STARTED", { adId: "pre1" }));
+
+		const tardio = buildPluginV2();
+		registerLate(bus, adapter, tardio);
+
+		adapter.onReceiveAdEvent(adEvent("COMPLETED"));
+		adapter.onReceiveAdEvent(adEvent("CONTENT_RESUME_REQUESTED"));
+		adapter.onLoad(loadData(600));
+		// El contenido manda su primer tick antes de pasar a reproduciendo.
+		adapter.onProgress(tick(0.1));
+		expect(countOf(tardio, "onPlay")).toBe(0);
+
+		adapter.onPlaybackStateChanged({ isPlaying: true } as never);
+		adapter.onProgress(tick(0.4));
+
+		expect(countOf(tardio, "onPlay")).toBe(1);
+		expect(eventsOf(tardio).lastIndexOf("onPlay")).toBeGreaterThan(
+			eventsOf(tardio).indexOf("onProgress")
+		);
+	});
+
+	it("los pendientes de un anuncio no pasan a la fuente nueva", () => {
+		const { bus, adapter } = startPlayingContent();
+		openMidroll(adapter);
+
+		const tardio = buildPluginV2();
+		registerLate(bus, adapter, tardio);
+
+		// Cambio de fuente en mitad del corte; el corte se cierra despues.
+		adapter.onLoadStart({} as never);
+		adapter.onReceiveAdEvent(adEvent("ALL_ADS_COMPLETED"));
+		adapter.onProgress(tick(1));
+
+		expect(countOf(tardio, "onPlay")).toBe(0);
 	});
 
 	it("con una fuente nueva no reciben los metadatos, la duracion ni la posicion de la anterior", () => {
@@ -269,6 +387,15 @@ describe("plugins que llegan con el video en marcha (PLAYER-580)", () => {
 		expect(eventsOf(tardio)).toEqual(["onCreatePlaybackSession", "onSourceChange", "onPlay"]);
 	});
 
+	it("un plugin envuelto con toLegacyPlugin no recibe nada, como antes", () => {
+		const { bus, adapter } = startPlayingContent();
+		const envuelto = buildPluginV2();
+
+		registerLate(bus, adapter, toLegacyPlugin(envuelto));
+
+		expect(envuelto.on).not.toHaveBeenCalled();
+	});
+
 	it("un plugin que falla no deja sin poner al dia a los demas", () => {
 		const { bus, adapter } = startPlayingContent();
 		const roto = buildPluginV2();
@@ -278,11 +405,7 @@ describe("plugins que llegan con el video en marcha (PLAYER-580)", () => {
 		const sano = buildPluginV2();
 		const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
 
-		bus.addPlugin(roto);
-		bus.addPlugin(sano);
-		expect(() =>
-			adapter.primeLateRegisteredPlugins([roto as never, sano as never])
-		).not.toThrow();
+		expect(() => registerLate(bus, adapter, roto, sano)).not.toThrow();
 
 		expect(countOf(sano, "onPlay")).toBe(1);
 		warn.mockRestore();

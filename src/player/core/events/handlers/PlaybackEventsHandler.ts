@@ -38,7 +38,8 @@ export class PlaybackEventsHandler {
 		data: OnProgressData,
 		positionMs: number,
 		durationMs: number,
-		isAdActive: boolean = false
+		isAdActive: boolean = false,
+		isAdBreakOpen: boolean = false
 	) => {
 		// Durante un break: no emitir onPositionUpdate ni onProgress (el progreso
 		// del Video nativo no se refiere al contenido). Tampoco actuamos sobre el
@@ -78,7 +79,11 @@ export class PlaybackEventsHandler {
 		};
 		this.analyticsEvents.on("onProgress", progress);
 
-		this.lastContentTick = { positionUpdate, progress };
+		// Con el corte abierto y aún sin anuncio, el nativo manda un tick con la
+		// posición y la duración del anuncio (A15, PLAYER-538): no es contenido.
+		if (!isAdBreakOpen) {
+			this.lastContentTick = { positionUpdate, progress };
+		}
 	};
 
 	handlePlaybackStateChange = (data: OnPlaybackStateChangedData, wasPlaying: boolean) => {

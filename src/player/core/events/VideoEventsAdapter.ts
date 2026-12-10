@@ -120,10 +120,17 @@ export class VideoEventsAdapter {
 	 *   `onProgress`) y, si el contenido suena, `onPlay`: el fork solo lo emite al
 	 *   pasar de pausa a play, y sin el un plugin que abre su vista en el primer
 	 *   play (Youbora) no mediria hasta la siguiente pausa; en un directo, nunca.
-	 * - Con un anuncio en curso ni el tick (puede ser del anuncio) ni el `onPlay`:
-	 *   llega con el primer tick del contenido, salvo que antes salga un `onPlay`
-	 *   para todos.
+	 *   Si el contenido esta rebufferizando (en iOS `isPlaying` no baja), tambien
+	 *   `onBufferStart`, para que su join no salga a 0 ms.
+	 * - Con un corte abierto, su `onAdBreakBegin` y el `onAdBegin` del anuncio que
+	 *   suena, con lo que recibieron los demas: asi los `End` que vengan despues no
+	 *   le quedan huerfanos. Ni el tick ni el `onPlay`: el `onPlay` llega con el
+	 *   primer tick del contenido, salvo que antes salga uno para todos.
 	 * Los plugins legacy (sin `on`) no reciben nada, como hasta ahora.
+	 *
+	 * Si la fuente y la lista de plugins cambian en el mismo render, este efecto
+	 * corre antes del `onLoadStart` nativo de la fuente nueva: se les pone al dia
+	 * con la anterior y luego reciben la nueva como todos. No se distingue.
 	 */
 	primeLateRegisteredPlugins = (plugins: ReadonlyArray<unknown>) => {
 		// Los pendientes de la lista anterior ya se han destruido.
@@ -136,6 +143,8 @@ export class VideoEventsAdapter {
 		const adInProgress = this.isAdInProgress();
 		const lastTick = this.playbackHandler.getLastContentTick();
 		const loadedMetadata = this.metadataHandler.getLastLoadedMetadata();
+		const adBreakBegin = this.adHandler.getCurrentAdBreakBegin();
+		const adBegin = this.adHandler.getCurrentAdBegin();
 
 		latePlugins.forEach(plugin => {
 			sendToPlugin(plugin, "onCreatePlaybackSession", undefined);
@@ -150,6 +159,12 @@ export class VideoEventsAdapter {
 				});
 			}
 			if (adInProgress) {
+				if (adBreakBegin) {
+					sendToPlugin(plugin, "onAdBreakBegin", adBreakBegin);
+				}
+				if (adBegin) {
+					sendToPlugin(plugin, "onAdBegin", adBegin);
+				}
 				return;
 			}
 			if (lastTick) {
@@ -157,7 +172,7 @@ export class VideoEventsAdapter {
 				sendToPlugin(plugin, "onProgress", lastTick.progress);
 			}
 			if (this.isPlaying) {
-				sendToPlugin(plugin, "onPlay", undefined);
+				this.startLatePlugin(plugin);
 			}
 		});
 
@@ -172,8 +187,10 @@ export class VideoEventsAdapter {
 			this.isSessionActive = true;
 		}
 		// Fuente nueva: los metadatos, la duracion y la posicion de la anterior ya
-		// no valen.
+		// no valen, y los tardios pendientes pasan a ser como los demas (un corte
+		// que no cerro no los deja esperando).
 		this.announcedDuration = 0;
+		this.pendingContentPlay = [];
 		this.metadataHandler.clearLastLoadedMetadata();
 		this.playbackHandler.clearLastContentTick();
 		this.analyticsEvents.on("onSourceChange", undefined);
@@ -202,8 +219,15 @@ export class VideoEventsAdapter {
 		// de analytics como progreso de contenido. AdEventsHandler.handleAdProgress emite
 		// onAdProgress por su propio canal con datos reales del clip de anuncio.
 		const isAdActive = this.adHandler.getIsAdPlaying();
+		const isAdBreakOpen = this.adHandler.getCurrentAdBreakId() !== undefined;
 
-		this.playbackHandler.handleProgress(data, positionMs, durationMs, isAdActive);
+		this.playbackHandler.handleProgress(
+			data,
+			positionMs,
+			durationMs,
+			isAdActive,
+			isAdBreakOpen
+		);
 
 		// Actualizar posición interna sólo si NO estamos en ad — durante un break el
 		// `data.currentTime` no refleja la posición del contenido.
@@ -315,7 +339,16 @@ export class VideoEventsAdapter {
 		}
 		const plugins = this.pendingContentPlay;
 		this.pendingContentPlay = [];
-		plugins.forEach(plugin => sendToPlugin(plugin, "onPlay", undefined));
+		plugins.forEach(this.startLatePlugin);
+	};
+
+	// El onPlay de un plugin tardio y, si el contenido esta rebufferizando, el
+	// onBufferStart que los demas ya recibieron.
+	private startLatePlugin = (plugin: AnalyticsPluginV2) => {
+		sendToPlugin(plugin, "onPlay", undefined);
+		if (this.isBuffering) {
+			sendToPlugin(plugin, "onBufferStart", undefined);
+		}
 	};
 
 	/*
