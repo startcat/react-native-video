@@ -70,6 +70,22 @@ export interface IPlayerAnalytics {
 }
 
 export interface IPlayerAds {
+	/**
+	 * VAST/VMAP ad tag URL for the IMA SDK.
+	 *
+	 * It can also be a `data:` URI (RFC 2397) carrying the VAST or VMAP
+	 * response inline, e.g. a VMAP built by the app from several ad breaks:
+	 * `data:application/xml;base64,<base64>` or
+	 * `data:application/xml,<encodeURIComponent(xml)>`. The text must be
+	 * UTF-8. On iOS it is passed to IMA as `adsResponse`; on Android media3
+	 * reads it (non-base64 URIs are re-encoded as base64 first). The ad tag
+	 * URLs inside the VMAP are still requested by IMA. If the URI cannot be
+	 * decoded, the content plays without ads on both platforms.
+	 *
+	 * Cast flavours do not send a `data:` URI to the receiver (it would go
+	 * whole in the LOAD message, capped at 64 KB): on Cast it plays without
+	 * ads.
+	 */
 	adTagUrl?: string;
 	/**
 	 * BCP-47 language code for the IMA SDK UI (e.g. "es", "eu", "en").
@@ -94,6 +110,41 @@ export interface IPlayerAds {
 	 * Only applies to local playback. Ignored by cast flavours.
 	 */
 	language?: string;
+
+	/**
+	 * Maximum time, in milliseconds, for IMA to load a VAST response: the ad
+	 * tag request and every wrapper (also the ad tags inside an inline VMAP).
+	 *
+	 * - iOS: `IMAAdsRequest.vastLoadTimeout`.
+	 * - Android: `ImaAdsLoader.Builder.setVastLoadTimeoutMs`.
+	 *
+	 * Only finite values greater than 0 are used; otherwise the IMA default
+	 * applies. On Android it is read when the ads loader is created, together
+	 * with the player, so a change only applies once the player is recreated
+	 * (as with `language`). On iOS it is read for each ad request, so a
+	 * change applies to the next source.
+	 *
+	 * Only applies to local playback. Ignored by cast flavours.
+	 */
+	vastLoadTimeoutMs?: number;
+
+	/**
+	 * Maximum time, in milliseconds, for IMA to load an ad media file. When it
+	 * runs out, IMA skips that ad and moves on to the next one in the pod, if
+	 * any (IMA default: 8 s).
+	 *
+	 * - iOS: `IMAAdsRenderingSettings.loadVideoTimeout` (converted to seconds).
+	 * - Android: `ImaAdsLoader.Builder.setMediaLoadTimeoutMs`.
+	 *
+	 * Only finite values greater than 0 are used; otherwise the IMA default
+	 * applies. On Android it is read when the ads loader is created, together
+	 * with the player, so a change only applies once the player is recreated
+	 * (as with `language`). On iOS it is read when the ads manager is
+	 * created, so a change applies to the next source.
+	 *
+	 * Only applies to local playback. Ignored by cast flavours.
+	 */
+	mediaLoadTimeoutMs?: number;
 
 	// Cast skip-ad — populated by the cast flavour, ignored by the normal flavour.
 	/** True while a Chromecast ad break is playing on the receiver. */

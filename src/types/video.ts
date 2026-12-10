@@ -199,6 +199,8 @@ export interface ReactVideoProps extends ReactVideoEvents, ViewProps {
 	style?: StyleProp<ViewStyle>;
 	adTagUrl?: string;
 	adLanguage?: string; // BCP-47 language code for the IMA SDK UI (e.g. "es", "en"). When omitted, iOS falls back to the device locale and Android to the ImaSdkSettings default. Note: `eu` is NOT supported by IMA — use `es` on Basque devices.
+	adVastLoadTimeoutMs?: number; // IMA VAST load timeout in ms (ad tag request and wrappers). 0 or omitted: IMA default.
+	adMediaLoadTimeoutMs?: number; // IMA ad media file load timeout in ms. 0 or omitted: IMA default (8 s).
 	audioOutput?: AudioOutput; // Mobile
 	automaticallyWaitsToMinimizeStalling?: boolean; // iOS
 	bufferConfig?: BufferConfig; // Android

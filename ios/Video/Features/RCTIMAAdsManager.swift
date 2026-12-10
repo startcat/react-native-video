@@ -44,14 +44,39 @@
             let adTagUrl = _video.getAdTagUrl()
             let contentPlayhead = _video.getContentPlayhead()
 
-            if adTagUrl != nil && contentPlayhead != nil, let adDisplayContainer = adDisplayContainer {
-                // Create an ad request with our ad tag, display container, and optional user context.
-                let request = IMAAdsRequest(
-                    adTagUrl: adTagUrl!,
-                    adDisplayContainer: adDisplayContainer,
-                    contentPlayhead: contentPlayhead,
-                    userContext: nil
-                )
+            if let adTagUrl, contentPlayhead != nil, let adDisplayContainer {
+                let request: IMAAdsRequest
+                if RCTAdTagDataUri.isDataUri(adTagUrl) {
+                    // PLAYER-584: VAST/VMAP en línea (`data:`, RFC 2397). IMA no descarga
+                    // URIs `data:`: la respuesta va como adsResponse.
+                    guard let adsResponse = RCTAdTagDataUri.decode(adTagUrl) else {
+                        // Igual que un fallo de carga de IMA: el contenido sigue sin anuncios
+                        print("Error loading ads: adTagUrl data: no se puede decodificar")
+                        _video.setPaused(false)
+                        return
+                    }
+                    request = IMAAdsRequest(
+                        adsResponse: adsResponse,
+                        adDisplayContainer: adDisplayContainer,
+                        contentPlayhead: contentPlayhead,
+                        userContext: nil
+                    )
+                } else {
+                    // Create an ad request with our ad tag, display container, and optional user context.
+                    request = IMAAdsRequest(
+                        adTagUrl: adTagUrl,
+                        adDisplayContainer: adDisplayContainer,
+                        contentPlayhead: contentPlayhead,
+                        userContext: nil
+                    )
+                }
+
+                // PLAYER-584: tiempo máximo de la petición VAST y de cada wrapper (ms).
+                // Sin la prop, el de IMA.
+                let vastLoadTimeoutMs = _video.getAdVastLoadTimeoutMs()
+                if vastLoadTimeoutMs > 0 {
+                    request.vastLoadTimeout = Float(vastLoadTimeoutMs)
+                }
 
                 adsLoader.requestAds(with: request)
             }
@@ -108,6 +133,12 @@
             adsRenderingSettings.linkOpenerPresentingController = _video.reactViewController()
             // Prioritize MP4 format for better compatibility
             adsRenderingSettings.mimeTypes = ["video/mp4"]
+            // PLAYER-584: tiempo máximo para cargar el fichero del anuncio (IMA lo pide en
+            // segundos). Sin la prop, el de IMA (8 s).
+            let mediaLoadTimeoutMs = _video.getAdMediaLoadTimeoutMs()
+            if mediaLoadTimeoutMs > 0 {
+                adsRenderingSettings.loadVideoTimeout = mediaLoadTimeoutMs / 1000.0
+            }
 
             adsManager.initialize(with: adsRenderingSettings)
         }

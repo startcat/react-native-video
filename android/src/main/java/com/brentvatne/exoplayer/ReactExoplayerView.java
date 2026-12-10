@@ -289,6 +289,9 @@ public class ReactExoplayerView extends FrameLayout implements
     private boolean controls;
     private Uri adTagUrl;
     private String adLanguage = null;
+    // PLAYER-584: tiempos de IMA en ms; 0 = el de IMA
+    private int adVastLoadTimeoutMs = 0;
+    private int adMediaLoadTimeoutMs = 0;
 
     private boolean showNotificationControls = false;
     // \ End props
@@ -1111,14 +1114,21 @@ public class ReactExoplayerView extends FrameLayout implements
             imaSdkSettings.setLanguage(adLanguage);
         }
 
-        adsLoader = new ImaAdsLoader
+        ImaAdsLoader.Builder adsLoaderBuilder = new ImaAdsLoader
                 .Builder(themedReactContext)
                 .setAdEventListener(this)
                 .setAdErrorListener(this)
                 .setImaSdkSettings(imaSdkSettings)
                 // Prioritize MP4 format for better compatibility
-                .setAdMediaMimeTypes(java.util.Collections.singletonList(MimeTypes.VIDEO_MP4))
-                .build();
+                .setAdMediaMimeTypes(java.util.Collections.singletonList(MimeTypes.VIDEO_MP4));
+        // PLAYER-584: solo si la app los fija; si no, los de IMA
+        if (adVastLoadTimeoutMs > 0) {
+            adsLoaderBuilder.setVastLoadTimeoutMs(adVastLoadTimeoutMs);
+        }
+        if (adMediaLoadTimeoutMs > 0) {
+            adsLoaderBuilder.setMediaLoadTimeoutMs(adMediaLoadTimeoutMs);
+        }
+        adsLoader = adsLoaderBuilder.build();
         DefaultMediaSourceFactory mediaSourceFactory = new DefaultMediaSourceFactory(mediaDataSourceFactory);
         if (useCache) {
             mediaSourceFactory.setDataSourceFactory(RNVSimpleCache.INSTANCE.getCacheFactory(buildHttpDataSourceFactory(true)));
@@ -2435,6 +2445,14 @@ public class ReactExoplayerView extends FrameLayout implements
 
     public void setAdLanguage(final String language) {
         adLanguage = language;
+    }
+
+    public void setAdVastLoadTimeoutMs(final int timeoutMs) {
+        adVastLoadTimeoutMs = timeoutMs;
+    }
+
+    public void setAdMediaLoadTimeoutMs(final int timeoutMs) {
+        adMediaLoadTimeoutMs = timeoutMs;
     }
 
     public void setTextTracks(SideLoadedTextTrackList textTracks) {

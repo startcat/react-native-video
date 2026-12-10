@@ -41,6 +41,7 @@ import { useVideoAnalytics } from "../../core/events/hooks/useVideoAnalytics";
 import { useNowPlaying } from "../../core/events/hooks/useNowPlaying";
 
 import { styles } from "../styles";
+import { toAdTimeoutMs } from "../../utils/ads";
 import { redactJsonForLog, redactUrlTokens } from "../../utils/redact";
 
 import {
@@ -1209,6 +1210,8 @@ export function AudioFlavour(props: AudioFlavourProps): React.ReactElement {
 					}}
 					adTagUrl={props?.playerAds?.adTagUrl}
 					adLanguage={props?.playerAds?.language}
+					adVastLoadTimeoutMs={toAdTimeoutMs(props?.playerAds?.vastLoadTimeoutMs)}
+					adMediaLoadTimeoutMs={toAdTimeoutMs(props?.playerAds?.mediaLoadTimeoutMs)}
 					allowsExternalPlayback={true}
 					//volume={10}
 					controls={false}

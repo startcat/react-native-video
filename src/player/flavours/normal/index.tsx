@@ -49,7 +49,7 @@ import { useIsLandscape } from "../common/hooks";
 
 import { useIsBuffering } from "../../core/buffering";
 
-import { mergeMenuData, onAdStarted } from "../../utils";
+import { mergeMenuData, onAdStarted, toAdTimeoutMs } from "../../utils";
 import { redactJsonForLog, redactUrlTokens } from "../../utils/redact";
 
 import { downloadsManager } from "@overon/react-native-overon-player-downloads";
@@ -2532,6 +2532,8 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 						}}
 						adTagUrl={props?.playerAds?.adTagUrl}
 						adLanguage={props?.playerAds?.language}
+						adVastLoadTimeoutMs={toAdTimeoutMs(props?.playerAds?.vastLoadTimeoutMs)}
+						adMediaLoadTimeoutMs={toAdTimeoutMs(props?.playerAds?.mediaLoadTimeoutMs)}
 						allowsExternalPlayback={true}
 						//volume={10}
 						controls={false}

@@ -64,6 +64,14 @@ public class ImaAdsLoader implements AdsLoader {
             return this;
         }
 
+        public Builder setVastLoadTimeoutMs(int ignoredVastLoadTimeoutMs) {
+            return this;
+        }
+
+        public Builder setMediaLoadTimeoutMs(int ignoredMediaLoadTimeoutMs) {
+            return this;
+        }
+
         public ImaAdsLoader build() {
             return null;
         }
