@@ -504,13 +504,18 @@ public class VideoEventEmitter {
         receiveEvent(EVENT_ON_RECEIVE_AD_EVENT, map);
     }
 
-    public void receiveAdErrorEvent(String message, String code, String type) {
+    /**
+     * PLAYER-585: `code` es el nombre del enum de IMA y `codeNumber` su número, el mismo que manda
+     * iOS en `code`. La analítica usa el número para que el error sea igual en las dos plataformas.
+     */
+    public void receiveAdErrorEvent(String message, String code, String codeNumber, String type) {
         WritableMap map = Arguments.createMap();
         map.putString("event", "ERROR");
 
         WritableMap dataMap = Arguments.createMap();
         dataMap.putString("message", message);
         dataMap.putString("code", code);
+        dataMap.putString("codeNumber", codeNumber);
         dataMap.putString("type", type);
         map.putMap("data", dataMap);
 

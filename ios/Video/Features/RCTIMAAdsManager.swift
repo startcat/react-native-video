@@ -148,7 +148,26 @@
                 print("Error loading ads: " + adErrorData.adError.message!)
             }
 
+            // PLAYER-585: avisar a JS también del fallo de carga, como Android (su AdErrorListener
+            // recibe los errores del loader). Sin esto, la analítica no se enteraba en iOS.
+            emitAdError(adErrorData.adError)
+
             _video?.setPaused(false)
+        }
+
+        // PLAYER-585: código y tipo de IMA como números (el código es el mismo que el `codeNumber`
+        // de Android; el tipo, 1 carga y 2 reproducción).
+        private func emitAdError(_ error: IMAAdError) {
+            guard let _video, _video.onReceiveAdEvent != nil else { return }
+            _video.onReceiveAdEvent?([
+                "event": "ERROR",
+                "data": [
+                    "message": error.message ?? "",
+                    "code": error.code.rawValue,
+                    "type": error.type.rawValue,
+                ],
+                "target": _video.reactTag!,
+            ])
         }
 
         // MARK: - IMAAdsManagerDelegate
@@ -225,17 +244,7 @@
 
             guard let _video else { return }
 
-            if _video.onReceiveAdEvent != nil {
-                _video.onReceiveAdEvent?([
-                    "event": "ERROR",
-                    "data": [
-                        "message": error.message ?? "",
-                        "code": error.code,
-                        "type": error.type,
-                    ],
-                    "target": _video.reactTag!,
-                ])
-            }
+            emitAdError(error)
 
             // Restore track criteria in case ContentPause was called before the error
             // (if not, restoreTrackCriteriaAfterAd is a no-op since _saved* are nil)

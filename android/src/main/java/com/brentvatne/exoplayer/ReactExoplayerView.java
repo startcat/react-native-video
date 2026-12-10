@@ -3163,7 +3163,11 @@ public class ReactExoplayerView extends FrameLayout implements
             error.getCause().printStackTrace();
         }
         DebugLog.e(TAG, "================");
-        eventEmitter.receiveAdErrorEvent(error.getMessage(), String.valueOf(error.getErrorCode()), String.valueOf(error.getErrorType()));
+        eventEmitter.receiveAdErrorEvent(
+                error.getMessage(),
+                String.valueOf(error.getErrorCode()),
+                String.valueOf(error.getErrorCodeNumber()),
+                String.valueOf(error.getErrorType()));
     }
 
     public void setControlsStyles(ControlsConfig controlsStyles) {
