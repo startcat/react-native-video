@@ -74,6 +74,8 @@ Este documento lista todos los eventos disponibles en la interfaz `PlayerAnalyti
 | `onAdProgress` | [`AdProgressParams`](#adprogressparams) | Se dispara periódicamente (~250 ms) durante la reproducción del clip de anuncio. Se suspende durante `onAdPause` y se reanuda con `onAdResume`. |
 | `onAdBreakBegin` | [`AdBreakBeginParams`](#adbreakbeginparams) | Se ejecuta cuando inicia un bloque de anuncios |
 | `onAdBreakEnd` | [`AdBreakEndParams`](#adbreakendparams) | Se ejecuta cuando termina un bloque de anuncios |
+| `onAdError` | [`AdErrorParams`](#aderrorparams) | Falla un anuncio o su carga (desde la 8.5.8, PLAYER-585). Con un `ERROR` del SDK (`fatal: true`) llega antes de `onAdEnd` (solo si el anuncio había empezado) y de `onAdBreakEnd` (solo si el corte estaba abierto). Con VMAP, los fallos de un corte o de un anuncio del pod llegan como `fatal: false` y no cierran nada |
+| `onAdClick` | [`AdClickParams`](#adclickparams) | El usuario pulsa el enlace de salida del anuncio («Más información»); un toque en el vídeo no cuenta (desde la 8.5.8, PLAYER-585) |
 | `onContentResume` | Ninguno | Se ejecuta cuando se reanuda el contenido después de anuncios |
 
 ---
@@ -260,13 +262,35 @@ Extiende [`PositionParams`](#positionparams).
 |-------|------|-------------|-----------|
 | `adBreakId` | `string` | ID del bloque de anuncios | ❌ |
 | `adCount` | `number` | Número de anuncios en el bloque | ❌ |
-| `adBreakPosition` | `number` | Posición del bloque en el contenido | ❌ |
+| `adBreakPosition` | `number` | Posición del bloque en el contenido, en ms: `0` el preroll y `-1` el postroll | ❌ |
+
+Con IMA client-side el corte se abre con `CONTENT_PAUSE_REQUESTED`. En iOS ese evento no trae el pod, y `adCount` y `adBreakPosition` salen del `LOADED` anterior (desde la 8.5.8).
 
 ## AdBreakEndParams
 
 | Campo | Tipo | Descripción | Requerido |
 |-------|------|-------------|-----------|
 | `adBreakId` | `string` | ID del bloque de anuncios | ❌ |
+
+## AdErrorParams
+
+`onAdError` y sus tipos llegan con analytics-plugins 1.2.0; el fork los emite aunque la app tenga una versión anterior, y los plugins que no los conocen no reciben nada.
+
+| Campo | Tipo | Descripción | Requerido |
+|-------|------|-------------|-----------|
+| `adId` | `string` | ID del anuncio, si había uno en curso | ❌ |
+| `adBreakId` | `string` | ID del bloque, si había uno abierto | ❌ |
+| `errorCode` | `string` | Código numérico de IMA, el mismo en Android e iOS (`"402"`, `"1009"`); `AD_BREAK_FETCH_ERROR` si no hay número | ❌ |
+| `errorMessage` | `string` | Mensaje del SDK | ❌ |
+| `errorType` | `'load' \| 'play' \| 'other'` | Carga (petición, VAST, VMAP) o reproducción | ❌ |
+| `fatal` | `boolean` | `true` con el `ERROR` del SDK; `false` con los `LOG` y `AD_BREAK_FETCH_ERROR` de VMAP | ❌ |
+
+## AdClickParams
+
+| Campo | Tipo | Descripción | Requerido |
+|-------|------|-------------|-----------|
+| `adId` | `string` | ID del anuncio | ❌ |
+| `url` | `string` | URL de destino; IMA no la da | ❌ |
 
 ## ErrorParams
 

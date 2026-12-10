@@ -4,6 +4,10 @@ export enum AdEvent {
 	 */
 	AD_BREAK_ENDED = "AD_BREAK_ENDED",
 	/**
+	 * Android only: a VMAP ad break could not be fetched.
+	 */
+	AD_BREAK_FETCH_ERROR = "AD_BREAK_FETCH_ERROR",
+	/**
 	 * Fires when an ad rule or a VMAP ad break would have played if autoPlayAdBreaks is false.
 	 */
 	AD_BREAK_READY = "AD_BREAK_READY",
@@ -43,6 +47,10 @@ export enum AdEvent {
 	 * Fires when the ad is clicked.
 	 */
 	CLICK = "CLICK",
+	/**
+	 * Android only: the click-through, with IMA's own name (iOS sends it as CLICK).
+	 */
+	CLICKED = "CLICKED",
 	/**
 	 * Fires when the ad completes playing.
 	 */
