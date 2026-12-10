@@ -1,5 +1,17 @@
 
 
+## [8.5.7](https://github.com/startcat/react-native-video/compare/v8.5.6...v8.5.7) (2026-12-10)
+
+
+### Bug Fixes
+
+* **ads:** Cast sin el data: y data: igual en Android que en iOS (PLAYER-584) ([32f5ee9](https://github.com/startcat/react-native-video/commit/32f5ee9835ce5d14916e2271fe92903319ef2f63))
+
+
+### Features
+
+* **ads:** VMAP en línea en iOS y tiempos de IMA configurables (PLAYER-584) ([4fae8d5](https://github.com/startcat/react-native-video/commit/4fae8d511dd431ad4b420c1094b6092069fcd274))
+
 ## [8.5.6](https://github.com/startcat/react-native-video/compare/v8.5.5...v8.5.6) (2026-12-10)
 
 
