@@ -655,6 +655,10 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
     @objc
     func setSrc(_ source: NSDictionary!) {
         _contentReachedEnd = false
+        // PLAYER-587: a new source does not inherit the ad state of the old one (changing the
+        // source in the middle of an ad left _adPlaying set and the new source did not start).
+        _adPlaying = false
+        _pausedBeforeAd = nil
         if self.isSetSourceOngoing || self.nextSource != nil {
             DebugLog("setSrc buffer request")
             self._player?.replaceCurrentItem(with: nil)
@@ -968,6 +972,11 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
         }
 
         _paused = paused
+        // PLAYER-587: a pause or play from JS during an ad is what has to come back after it
+        // (pausing during the post-roll and skipping it must not play on a later seek).
+        if _adPlaying && _pausedBeforeAd != nil {
+            _pausedBeforeAd = paused
+        }
     }
 
     @objc
