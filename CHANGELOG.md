@@ -1,5 +1,15 @@
 
 
+### Notas para las apps (PLAYER-585)
+
+Van con la 8.5.8. Release-it pone encima la lista de commits de la versión.
+
+- **Adobe:** el postroll va con `adBreakPosition: -1`. Adobe 0.3.8 o anterior lo redondea a `0` y lo da como preroll. **ETB On (Adobe 0.3.7) tiene que subir a la versión de Adobe con PLAYER-585 (0.3.9) antes que a este fork.**
+- **NPAW, Youbora:** los errores de anuncio llegan como `/adError` (con Youbora 3.7.0). Con NPAW 7.3.34 (`asyncAdError`), un error sin anuncio empezado suma un anuncio al corte, y sin corte abierto suma un corte, así que la numeración de los cortes siguientes se desplaza. El postroll deja de verse como `pre`.
+- **iOS:** ahora avisa de los fallos de carga de anuncios (`ERROR`), como Android. Pasa por la rama `ERROR` del flavour, la del anuncio en pausa de ETB On y Primeran.
+- **Comscore:** deja de tomar el play que sigue al postroll.
+
+
 ## [8.5.7](https://github.com/startcat/react-native-video/compare/v8.5.6...v8.5.7) (2026-12-10)
 
 

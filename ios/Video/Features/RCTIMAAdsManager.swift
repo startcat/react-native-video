@@ -182,18 +182,6 @@
             if _video.isMuted() {
                 adsManager.volume = 0
             }
-            // Play each ad once it has been loaded
-            // Only call start() once - the IMA SDK handles subsequent ads in a pod automatically
-            if event.type == IMAAdEventType.LOADED {
-                if _pipEnabled() {
-                    return
-                }
-                if !adsManagerStarted {
-                    adsManagerStarted = true
-                    adsManager.start()
-                }
-            }
-            
             // Reset the flag when all ads are completed so next ad request works correctly
             if event.type == IMAAdEventType.ALL_ADS_COMPLETED {
                 adsManagerStarted = false
@@ -234,6 +222,16 @@
                         "target": _video.reactTag!,
                     ])
                 }
+            }
+
+            // Play each ad once it has been loaded
+            // Only call start() once - the IMA SDK handles subsequent ads in a pod automatically
+            // PLAYER-585: after emitting LOADED. IMA can request the content pause inside
+            // start(); with LOADED still unsent, the break opened in JS without its pod (size
+            // and position). And with PiP the LOADED is emitted too; only start() is skipped.
+            if event.type == IMAAdEventType.LOADED && !_pipEnabled() && !adsManagerStarted {
+                adsManagerStarted = true
+                adsManager.start()
             }
         }
 

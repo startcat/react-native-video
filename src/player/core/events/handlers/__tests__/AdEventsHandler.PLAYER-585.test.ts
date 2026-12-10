@@ -29,7 +29,9 @@ describe("AdEventsHandler (PLAYER-585)", () => {
 		jest.spyOn(console, "log").mockImplementation(() => undefined);
 		jest.spyOn(console, "warn").mockImplementation(() => undefined);
 		on = jest.fn();
-		handler = new AdEventsHandler({ on } as any);
+		handler = new AdEventsHandler({ on } as unknown as ConstructorParameters<
+			typeof AdEventsHandler
+		>[0]);
 	});
 
 	afterEach(() => {
@@ -151,23 +153,54 @@ describe("AdEventsHandler (PLAYER-585)", () => {
 			expect(nombres()).toEqual([]);
 		});
 
-		it("AD_BREAK_FETCH_ERROR: onAdError no fatal de carga", () => {
+		it("AD_BREAK_FETCH_ERROR solo: onAdError no fatal de carga, al cerrar la ventana", () => {
+			jest.useFakeTimers();
 			emit("AD_BREAK_FETCH_ERROR", { adBreakTime: "30" });
+			expect(payloads("onAdError")).toHaveLength(0);
 
-			expect(payloads("onAdError")[0]).toEqual(
+			jest.advanceTimersByTime(1000);
+
+			expect(payloads("onAdError")).toEqual([
 				expect.objectContaining({
 					errorCode: "AD_BREAK_FETCH_ERROR",
 					errorType: "load",
 					fatal: false,
-				})
-			);
+				}),
+			]);
+			jest.useRealTimers();
 		});
 
-		it("AD_BREAK_FETCH_ERROR justo después del LOG del mismo fallo da un solo onAdError", () => {
-			emit("LOG", { type: "adLoadError", errorCode: "1005", errorMessage: "m" });
+		it("LOG 1009 y después AD_BREAK_FETCH_ERROR: solo el 1009 (sin relleno)", () => {
+			jest.useFakeTimers();
+			emit("LOG", { type: "adLoadError", errorCode: "1009", errorMessage: "VAST vacío" });
 			emit("AD_BREAK_FETCH_ERROR", { adBreakTime: "30" });
+			jest.advanceTimersByTime(2000);
 
-			expect(payloads("onAdError")).toHaveLength(1);
+			expect(payloads("onAdError").map(p => p.errorCode)).toEqual(["1009"]);
+			jest.useRealTimers();
+		});
+
+		it("AD_BREAK_FETCH_ERROR y después LOG 1009: el LOG sustituye al fetch pendiente", () => {
+			jest.useFakeTimers();
+			emit("AD_BREAK_FETCH_ERROR", { adBreakTime: "30" });
+			emit("LOG", { type: "adLoadError", errorCode: "1009", errorMessage: "VAST vacío" });
+			jest.advanceTimersByTime(2000);
+
+			expect(payloads("onAdError").map(p => p.errorCode)).toEqual(["1009"]);
+			jest.useRealTimers();
+		});
+
+		it("dos fallos de corte separados dan dos onAdError", () => {
+			jest.useFakeTimers();
+			emit("AD_BREAK_FETCH_ERROR", { adBreakTime: "30" });
+			jest.advanceTimersByTime(1500);
+			emit("LOG", { type: "adLoadError", errorCode: "1005", errorMessage: "m" });
+
+			expect(payloads("onAdError").map(p => p.errorCode)).toEqual([
+				"AD_BREAK_FETCH_ERROR",
+				"1005",
+			]);
+			jest.useRealTimers();
 		});
 	});
 
@@ -254,6 +287,49 @@ describe("AdEventsHandler (PLAYER-585)", () => {
 			expect(payloads("onAdBreakBegin")[0]).toEqual(
 				expect.objectContaining({ adCount: 3, adBreakPosition: 30000 })
 			);
+		});
+
+		it("LOADED tardío (después de la pausa): completa el corte abierto sin pod", () => {
+			emit("CONTENT_PAUSE_REQUESTED");
+			emit("LOADED", { podIndex: -1, timeOffset: -1, totalAds: 2 });
+
+			expect(handler.getCurrentAdBreakBegin()).toEqual(
+				expect.objectContaining({ adCount: 2, adBreakPosition: -1 })
+			);
+			// No se reemite el inicio del corte, y el pod no pasa al corte siguiente.
+			expect(payloads("onAdBreakBegin")).toHaveLength(1);
+			emit("CONTENT_RESUME_REQUESTED");
+			emit("CONTENT_PAUSE_REQUESTED");
+			expect(payloads("onAdBreakBegin")[1]?.adCount).toBeUndefined();
+		});
+
+		it("LOADED con el corte abierto que ya tiene pod: no lo cambia", () => {
+			emit("CONTENT_PAUSE_REQUESTED", { podIndex: "1", timeOffset: "15", totalAds: "2" });
+			emit("LOADED", { podIndex: 2, timeOffset: 30, totalAds: 3 });
+
+			expect(handler.getCurrentAdBreakBegin()).toEqual(
+				expect.objectContaining({ adCount: 2, adBreakPosition: 15000 })
+			);
+		});
+
+		it("el ERROR descarta el pod guardado del LOADED", () => {
+			emit("LOADED", { podIndex: 0, timeOffset: 0, totalAds: 1 });
+			emit("ERROR", { message: "m", code: 1005, type: 1 });
+			emit("CONTENT_PAUSE_REQUESTED");
+
+			expect(payloads("onAdBreakBegin")[0]?.adCount).toBeUndefined();
+		});
+	});
+
+	describe("DAI: AD_BREAK_ENDED", () => {
+		it("sin corte abierto no manda onAdBreakEnd", () => {
+			emit("AD_BREAK_STARTED", { adBreakId: "b1" });
+			emit("ERROR", { message: "m", codeNumber: "402", type: "PLAY" });
+			on.mockClear();
+
+			emit("AD_BREAK_ENDED");
+
+			expect(nombres()).toEqual([]);
 		});
 	});
 });

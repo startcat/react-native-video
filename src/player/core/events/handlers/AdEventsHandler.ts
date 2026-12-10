@@ -42,7 +42,9 @@ type ExtraAdEvents = {
 // El pod de IMA (AdPodInfo) tal como lo manda el nativo, en cadenas (Android) o números (iOS).
 type PodInfo = { podIndex?: unknown; timeOffset?: unknown; totalAds?: unknown };
 
-// Un LOG adLoadError y el AD_BREAK_FETCH_ERROR del mismo fallo llegan seguidos (Android).
+// Un LOG adLoadError y el AD_BREAK_FETCH_ERROR del mismo fallo llegan seguidos (Android),
+// en cualquier orden. El LOG manda: lleva el código (1009 es el sin relleno, que Youbora no
+// cuenta como error); el AD_BREAK_FETCH_ERROR solo sale si no llega su LOG en este tiempo.
 const NON_FATAL_LOAD_ERROR_DEDUP_MS = 1000;
 
 // Cadencia mínima entre ticks de onAdProgress emitidos a los plugins (ms).
@@ -72,7 +74,9 @@ export class AdEventsHandler {
 	// PLAYER-585: el pod del último LOADED llegado con el corte cerrado. En iOS,
 	// CONTENT_PAUSE_REQUESTED llega sin datos y el corte sale de aquí.
 	private loadedPod?: PodInfo;
+	// Último LOG de error de carga, y el AD_BREAK_FETCH_ERROR a la espera de su LOG.
 	private lastNonFatalLoadErrorTs = 0;
+	private pendingFetchError?: ReturnType<typeof setTimeout>;
 
 	constructor(analyticsEvents: PlayerAnalyticsEvents) {
 		this.analyticsEvents = analyticsEvents;
@@ -280,6 +284,8 @@ export class AdEventsHandler {
 
 		this.resetAdState();
 		this.closeAdBreakAfterError();
+		// El pod de un LOADED anterior al error no es el del corte siguiente.
+		this.loadedPod = undefined;
 	};
 
 	/*
@@ -313,12 +319,28 @@ export class AdEventsHandler {
 	};
 
 	// PLAYER-585: Android, un corte del VMAP que no se pudo pedir. IMA no da número.
+	// Si su LOG ya llegó, sobra; si no, espera a que llegue (y lo sustituya) antes de salir.
 	private handleAdBreakFetchError = () => {
-		this.emitNonFatalError({
+		if (Date.now() - this.lastNonFatalLoadErrorTs < NON_FATAL_LOAD_ERROR_DEDUP_MS) {
+			return;
+		}
+		this.cancelPendingFetchError();
+		const params = this.nonFatalParams({
 			errorCode: "AD_BREAK_FETCH_ERROR",
 			errorMessage: "Ad break fetch error",
 			errorType: "load",
 		});
+		this.pendingFetchError = setTimeout(() => {
+			this.pendingFetchError = undefined;
+			this.emitExtra("onAdError", params);
+		}, NON_FATAL_LOAD_ERROR_DEDUP_MS);
+	};
+
+	private cancelPendingFetchError = () => {
+		if (this.pendingFetchError !== undefined) {
+			clearTimeout(this.pendingFetchError);
+			this.pendingFetchError = undefined;
+		}
 	};
 
 	private emitNonFatalError = (
@@ -328,20 +350,24 @@ export class AdEventsHandler {
 			const now = Date.now();
 			const repeated = now - this.lastNonFatalLoadErrorTs < NON_FATAL_LOAD_ERROR_DEDUP_MS;
 			this.lastNonFatalLoadErrorTs = now;
+			// El LOG sustituye al AD_BREAK_FETCH_ERROR del mismo fallo que esperaba.
+			this.cancelPendingFetchError();
 			if (repeated) {
 				return;
 			}
 		}
-		this.emitExtra(
-			"onAdError",
-			this.withoutUndefined({
-				adId: this.isAdPlaying ? this.currentAdId : undefined,
-				adBreakId: this.currentAdBreakId,
-				...error,
-				fatal: false,
-			})
-		);
+		this.emitExtra("onAdError", this.nonFatalParams(error));
 	};
+
+	private nonFatalParams = (
+		error: Omit<AdErrorEventParams, "fatal" | "adId" | "adBreakId">
+	): AdErrorEventParams =>
+		this.withoutUndefined({
+			adId: this.isAdPlaying ? this.currentAdId : undefined,
+			adBreakId: this.currentAdBreakId,
+			...error,
+			fatal: false,
+		});
 
 	private closeAdBreakAfterError = () => {
 		if (!this.currentAdBreakId) {
@@ -422,9 +448,12 @@ export class AdEventsHandler {
 	};
 
 	private handleAdBreakEnded = () => {
-		this.analyticsEvents.on("onAdBreakEnd", {
-			adBreakId: this.currentAdBreakId,
-		});
+		// PLAYER-585: si un ERROR ya cerró el corte, no se cierra otra vez.
+		if (this.currentAdBreakId) {
+			this.analyticsEvents.on("onAdBreakEnd", {
+				adBreakId: this.currentAdBreakId,
+			});
+		}
 
 		this.currentAdBreakId = undefined;
 		this.currentAdBreakBegin = undefined;
@@ -547,14 +576,32 @@ export class AdEventsHandler {
 
 	private handleAdLoaded = (data: OnReceiveAdEventData) => {
 		console.log(`[AdEventsHandler] Ad loaded: ${data.event}`);
-		// PLAYER-585: solo con el corte cerrado. Con él abierto, el LOADED es la
-		// precarga del anuncio siguiente del mismo pod.
-		if (!this.currentAdBreakId && this.hasPodInfo(data.data)) {
+		if (!this.hasPodInfo(data.data)) {
+			return;
+		}
+		// PLAYER-585: con el corte cerrado, se guarda para el CONTENT_PAUSE_REQUESTED
+		// sin datos de iOS.
+		if (!this.currentAdBreakId) {
 			const d = data.data as PodInfo;
 			this.loadedPod = {
 				podIndex: d.podIndex,
 				timeOffset: d.timeOffset,
 				totalAds: d.totalAds,
+			};
+			return;
+		}
+		// Con el corte abierto suele ser la precarga del anuncio siguiente del mismo
+		// pod. Pero si la pausa llegó antes que el LOADED y el corte se abrió sin pod,
+		// se completa con este: el onAdBreakBegin ya salió, pero lo ven los plugins
+		// que llegan tarde (getCurrentAdBreakBegin, PLAYER-580).
+		const begin = this.currentAdBreakBegin;
+		if (begin && begin.adCount === undefined && begin.adBreakPosition === undefined) {
+			const adCount = this.extractAdCount(data);
+			const adBreakPosition = this.extractAdBreakPosition(data);
+			this.currentAdBreakBegin = {
+				...begin,
+				...(adCount !== undefined && { adCount }),
+				...(adBreakPosition !== undefined && { adBreakPosition }),
 			};
 		}
 	};
