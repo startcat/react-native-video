@@ -106,7 +106,13 @@ describe("DVRProgressManagerClass — goToLive en la primera carga (PLAYER-588)"
 	});
 });
 
-describe("DVRProgressManagerClass — tiempo referido al inicio de la ventana (PLAYER-588)", () => {
+/**
+ * Contrato con el nativo, no el arreglo: estas cuentas ya salían así antes de PLAYER-588 y el
+ * gestor no cambia. Lo que cambia es que iOS ya manda el tiempo referido a la ventana; esa
+ * conversión solo la cubren los tests de Swift (`ios/Tests/LiveTimeBaseTests.swift`) y la prueba
+ * en el iPad. Aquí queda fijado lo que el gestor espera recibir.
+ */
+describe("DVRProgressManagerClass — contrato: tiempo referido al inicio de la ventana", () => {
 	beforeEach(() => {
 		jest.useFakeTimers();
 		jest.setSystemTime(NOW);

@@ -343,6 +343,8 @@ export class SourceClass {
 		this._videoSource = {
 			...this._videoSource,
 			uri: calculatedUri,
+			// PLAYER-588: de vuelta al directo, sin posición (no hereda el 0 del programa).
+			startPosition: undefined,
 		};
 
 		this._isReady = true;
@@ -364,6 +366,10 @@ export class SourceClass {
 				this._videoSource?.uri || "",
 				liveStartProgramTimestamp
 			),
+			// PLAYER-588: «Ver desde el inicio» arranca en el inicio del programa, que con la
+			// ventana anclada en ese `start` es el 0 del item. Sin esto, AVPlayer abriría en el
+			// directo hasta el seek a 0 de checkInitialSeek.
+			startPosition: 0,
 		};
 
 		this._isReady = true;

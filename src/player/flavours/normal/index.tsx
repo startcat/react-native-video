@@ -1042,7 +1042,11 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 				playbackType: props.playerProgress?.liveValues?.playbackType,
 				// PLAYER-588: el reset() de onSourceChanged llega antes que este gestor en la
 				// primera carga; sin esto el goToLive inicial no se armaba.
-				initialGoToLive: shouldArmInitialGoToLive(Platform.OS),
+				initialGoToLive: shouldArmInitialGoToLive({
+					platformOS: Platform.OS,
+					playbackType: props.playerProgress?.liveValues?.playbackType,
+					isFakeVOD: sourceRef.current?.isFakeVOD,
+				}),
 				getEPGProgramAt: props.hooks?.getEPGProgramAt,
 				onModeChange: handleOnDVRModeChange,
 				onProgramChange: handleOnDVRProgramChange,

@@ -87,3 +87,34 @@ describe("SourceClass — startPosition (PLAYER-588)", () => {
 		expect(startPositionOf({ isLive: false })).toBe(0);
 	});
 });
+
+describe("SourceClass — «Ver desde el inicio» y vuelta al directo (PLAYER-588)", () => {
+	beforeAll(() => {
+		jest.spyOn(console, "log").mockImplementation(() => undefined);
+	});
+
+	const dvrSource = () =>
+		new SourceClass({
+			id: 1,
+			manifests: [hls("https://cdn.example.com/live.m3u8?start=1800000000", 120)],
+			isLive: true,
+		});
+
+	it("«Ver desde el inicio» pide la posición 0: el nativo arranca al inicio del programa", () => {
+		const source = dvrSource();
+
+		source.changeDvrUriParameters(1800003600);
+
+		expect(source.playerSource?.uri).toBe("https://cdn.example.com/live.m3u8?start=1800003600");
+		expect(source.playerSource?.startPosition).toBe(0);
+	});
+
+	it("volver al directo desde el programa no hereda el 0: arranca en el directo", () => {
+		const source = dvrSource();
+		source.changeDvrUriParameters(1800003600);
+
+		source.reloadDvrStream();
+
+		expect(source.playerSource?.startPosition).toBeUndefined();
+	});
+});
