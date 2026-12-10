@@ -6,6 +6,8 @@
 import {
 	PlayerAnalyticsEvents,
 	createHandlerError,
+	type AnalyticsEventMap,
+	type AnalyticsPluginV2,
 } from "@overon/react-native-overon-player-analytics-plugins";
 
 import type {
@@ -34,6 +36,23 @@ import { PlaybackEventsHandler } from "./handlers/PlaybackEventsHandler";
 import { QualityEventsHandler } from "./handlers/QualityEventsHandler";
 import { TrackEventsHandler } from "./handlers/TrackEventsHandler";
 
+const isPluginV2 = (plugin: unknown): plugin is AnalyticsPluginV2 =>
+	typeof (plugin as Partial<AnalyticsPluginV2> | undefined)?.on === "function";
+
+// Un evento a un solo plugin, sin pasar por PlayerAnalyticsEvents. Como el
+// dispatcher del framework, el fallo de un plugin no corta a los demas.
+const sendToPlugin = <E extends keyof AnalyticsEventMap>(
+	plugin: AnalyticsPluginV2,
+	event: E,
+	payload: AnalyticsEventMap[E]
+) => {
+	try {
+		plugin.on(event, payload);
+	} catch (error) {
+		console.warn(`[VideoEventsAdapter] ${String(event)} ha fallado en ${plugin.name}`, error);
+	}
+};
+
 export class VideoEventsAdapter {
 	private analyticsEvents: PlayerAnalyticsEvents;
 	private playbackHandler: PlaybackEventsHandler;
@@ -52,6 +71,11 @@ export class VideoEventsAdapter {
 	private currentVolume = 1.0;
 	private isMuted = false;
 	private isSessionActive = false;
+	// La duracion que onLoad anuncio a los plugins con onDurationChange.
+	private announcedDuration = 0;
+	// Plugins tardios que llegaron con un anuncio en curso: les falta el onPlay
+	// del contenido, que reciben cuando este vuelve (PLAYER-580).
+	private pendingContentPlay: AnalyticsPluginV2[] = [];
 
 	constructor(analyticsEvents: PlayerAnalyticsEvents) {
 		if (!analyticsEvents) {
@@ -82,20 +106,64 @@ export class VideoEventsAdapter {
 	/**
 	 * Plugins registrados DESPUES de que la sesion haya arrancado (el host los
 	 * recrea en mitad de la reproduccion, p. ej. cuando react-query entrega un
-	 * `data` nuevo). `onCreatePlaybackSession` solo se emite una vez, asi que sin
-	 * esto un plugin tardio nunca arranca su sesion — o la arranca en el siguiente
-	 * `onLoad`, que con un preroll llega cuando el pod ya ha terminado (EITB-1702).
+	 * `data` nuevo o cambia el consentimiento). `onCreatePlaybackSession` solo se
+	 * emite una vez, asi que sin esto un plugin tardio nunca arranca su sesion — o
+	 * la arranca en el siguiente `onLoad`, que con un preroll llega cuando el pod
+	 * ya ha terminado (EITB-1702).
+	 *
+	 * Se les pone al dia a ellos solos, llamando a su `on`: por `analyticsEvents`
+	 * los eventos se repetirian a los plugins que ya estaban (PLAYER-580).
+	 * - `onCreatePlaybackSession` y `onSourceChange`, como en una carga.
+	 * - `onMetadataLoaded` y `onDurationChange`, si `onLoad` ya los mando: sin los
+	 *   metadatos, Youbora retiene el primer play hasta su timeout.
+	 * - Sin anuncio en curso, el ultimo tick de contenido (`onPositionUpdate` y
+	 *   `onProgress`) y, si el contenido suena, `onPlay`: el fork solo lo emite al
+	 *   pasar de pausa a play, y sin el un plugin que abre su vista en el primer
+	 *   play (Youbora) no mediria hasta la siguiente pausa; en un directo, nunca.
+	 * - Con un anuncio en curso ni el tick (puede ser del anuncio) ni el `onPlay`:
+	 *   llega con el primer tick del contenido, salvo que antes salga un `onPlay`
+	 *   para todos.
+	 * Los plugins legacy (sin `on`) no reciben nada, como hasta ahora.
 	 */
 	primeLateRegisteredPlugins = (plugins: ReadonlyArray<unknown>) => {
+		// Los pendientes de la lista anterior ya se han destruido.
+		this.pendingContentPlay = [];
 		if (!this.isSessionActive) {
 			return;
 		}
-		plugins.forEach(plugin => {
-			const v2 = plugin as { on?: (event: string, payload: undefined) => void };
-			if (typeof v2?.on === "function") {
-				v2.on("onCreatePlaybackSession", undefined);
+
+		const latePlugins = plugins.filter(isPluginV2);
+		const adInProgress = this.isAdInProgress();
+		const lastTick = this.playbackHandler.getLastContentTick();
+		const loadedMetadata = this.metadataHandler.getLastLoadedMetadata();
+
+		latePlugins.forEach(plugin => {
+			sendToPlugin(plugin, "onCreatePlaybackSession", undefined);
+			sendToPlugin(plugin, "onSourceChange", undefined);
+			if (loadedMetadata) {
+				sendToPlugin(plugin, "onMetadataLoaded", loadedMetadata);
+			}
+			if (this.announcedDuration > 0) {
+				sendToPlugin(plugin, "onDurationChange", {
+					duration: this.announcedDuration,
+					previousDuration: 0,
+				});
+			}
+			if (adInProgress) {
+				return;
+			}
+			if (lastTick) {
+				sendToPlugin(plugin, "onPositionUpdate", lastTick.positionUpdate);
+				sendToPlugin(plugin, "onProgress", lastTick.progress);
+			}
+			if (this.isPlaying) {
+				sendToPlugin(plugin, "onPlay", undefined);
 			}
 		});
+
+		if (adInProgress) {
+			this.pendingContentPlay = latePlugins;
+		}
 	};
 
 	onLoadStart = (data: OnLoadStartData) => {
@@ -103,6 +171,11 @@ export class VideoEventsAdapter {
 			this.analyticsEvents.on("onCreatePlaybackSession", undefined);
 			this.isSessionActive = true;
 		}
+		// Fuente nueva: los metadatos, la duracion y la posicion de la anterior ya
+		// no valen.
+		this.announcedDuration = 0;
+		this.metadataHandler.clearLastLoadedMetadata();
+		this.playbackHandler.clearLastContentTick();
 		this.analyticsEvents.on("onSourceChange", undefined);
 	};
 
@@ -117,6 +190,7 @@ export class VideoEventsAdapter {
 			duration: this.duration,
 			previousDuration: 0,
 		});
+		this.announcedDuration = this.duration;
 	};
 
 	onProgress = (data: OnProgressData) => {
@@ -139,10 +213,16 @@ export class VideoEventsAdapter {
 				this.duration = durationMs;
 			}
 		}
+
+		this.flushPendingContentPlay();
 	};
 
 	onPlaybackStateChanged = (data: OnPlaybackStateChangedData) => {
 		this.playbackHandler.handlePlaybackStateChange(data, this.isPlaying);
+		if (data.isPlaying && !this.isPlaying) {
+			// Ese onPlay ha salido para todos, tambien para los tardios pendientes.
+			this.pendingContentPlay = [];
+		}
 		this.isPlaying = data.isPlaying;
 	};
 
@@ -174,6 +254,7 @@ export class VideoEventsAdapter {
 		this.analyticsEvents.on("onEnd", undefined);
 		this.isPlaying = false;
 		this.isSessionActive = false;
+		this.pendingContentPlay = [];
 	};
 
 	onError = (data: OnVideoErrorData) => {
@@ -218,6 +299,26 @@ export class VideoEventsAdapter {
 	};
 
 	/*
+	 * Plugins tardios (PLAYER-580)
+	 */
+
+	// Un corte abierto cuenta aunque no suene ningun anuncio: entre dos anuncios
+	// del pod, o antes del primero, el contenido sigue parado.
+	private isAdInProgress = () =>
+		this.adHandler.getIsAdPlaying() || this.adHandler.getCurrentAdBreakId() !== undefined;
+
+	// El contenido ha vuelto tras el anuncio y su tick ya ha salido para todos: los
+	// plugins que llegaron durante el anuncio arrancan ahora, desde esa posicion.
+	private flushPendingContentPlay = () => {
+		if (this.pendingContentPlay.length === 0 || !this.isPlaying || this.isAdInProgress()) {
+			return;
+		}
+		const plugins = this.pendingContentPlay;
+		this.pendingContentPlay = [];
+		plugins.forEach(plugin => sendToPlugin(plugin, "onPlay", undefined));
+	};
+
+	/*
 	 * Métodos de estado de aplicación
 	 *
 	 */
@@ -258,6 +359,7 @@ export class VideoEventsAdapter {
 
 	destroy = () => {
 		this.isSessionActive = false;
+		this.pendingContentPlay = [];
 		this.analyticsEvents.destroy();
 	};
 }

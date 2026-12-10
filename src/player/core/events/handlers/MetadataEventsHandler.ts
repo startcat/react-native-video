@@ -3,7 +3,10 @@
  *
  */
 
-import { PlayerAnalyticsEvents } from "@overon/react-native-overon-player-analytics-plugins";
+import {
+	PlayerAnalyticsEvents,
+	type AnalyticsEventMap,
+} from "@overon/react-native-overon-player-analytics-plugins";
 
 import type { OnTimedMetadataData } from "../../../../specs/VideoNativeComponent";
 
@@ -11,6 +14,9 @@ import type { OnLoadData } from "../../../../types/events";
 
 export class MetadataEventsHandler {
 	private analyticsEvents: PlayerAnalyticsEvents;
+	// Los metadatos que onLoad mandó a los plugins. Un plugin que llega después
+	// los recibe al ponerse al día (PLAYER-580).
+	private lastLoadedMetadata?: AnalyticsEventMap["onMetadataLoaded"];
 
 	constructor(analyticsEvents: PlayerAnalyticsEvents) {
 		this.analyticsEvents = analyticsEvents;
@@ -26,9 +32,15 @@ export class MetadataEventsHandler {
 			videoTracks: data.videoTracks,
 		};
 
-		this.analyticsEvents.on("onMetadataLoaded", {
-			metadata,
-		});
+		this.lastLoadedMetadata = { metadata };
+		this.analyticsEvents.on("onMetadataLoaded", this.lastLoadedMetadata);
+	};
+
+	getLastLoadedMetadata = () => this.lastLoadedMetadata;
+
+	// Fuente nueva: los metadatos de la anterior ya no valen.
+	clearLastLoadedMetadata = () => {
+		this.lastLoadedMetadata = undefined;
 	};
 
 	handleTimedMetadata = (data: OnTimedMetadataData) => {
