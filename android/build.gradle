@@ -192,6 +192,9 @@ dependencies {
     implementation "androidx.core:core:$androidxCore_version"
     implementation "androidx.activity:activity-ktx:$androidxActivity_version"
 
+    // Tests en la JVM de la lógica sin Android (./gradlew :react-native-video:testDebugUnitTest)
+    testImplementation "junit:junit:4.13.2"
+
     // For media playback using ExoPlayer
     implementation "androidx.media3:media3-exoplayer:$media3_version"
 

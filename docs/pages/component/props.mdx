@@ -12,7 +12,7 @@ This page shows the list of available properties to configure player
 
 Maximum time, in milliseconds, for IMA to load an ad media file. When it runs out, IMA skips that ad and plays the next one in the pod, if any. Omitted or `0`: the IMA default (8 s).
 
-- Android: `ImaAdsLoader.Builder.setMediaLoadTimeoutMs`, read when the ads loader is created.
+- Android: `ImaAdsLoader.Builder.setMediaLoadTimeoutMs`, read when the ads loader is created together with the player: a change only applies once the player is recreated.
 - iOS: `IMAAdsRenderingSettings.loadVideoTimeout`, read when the ads manager is created.
 
 ### `adTagUrl`
@@ -37,7 +37,7 @@ Note: You need enable IMA SDK in gradle or pod file - [enable client side ads in
 
 Maximum time, in milliseconds, for IMA to load a VAST response: the ad tag request and every wrapper, also the ad tags inside an inline VMAP. Omitted or `0`: the IMA default.
 
-- Android: `ImaAdsLoader.Builder.setVastLoadTimeoutMs`, read when the ads loader is created.
+- Android: `ImaAdsLoader.Builder.setVastLoadTimeoutMs`, read when the ads loader is created together with the player: a change only applies once the player is recreated.
 - iOS: `IMAAdsRequest.vastLoadTimeout`, read when the ad request is made.
 
 ### `allowsExternalPlayback`

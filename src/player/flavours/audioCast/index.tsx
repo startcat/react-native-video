@@ -38,6 +38,7 @@ import {
 import { ComponentLogger } from "../../features/logger";
 
 import { styles } from "../styles";
+import { toCastAdTagUrl } from "../../utils/ads";
 import { redactJsonForLog, redactUrlTokens } from "../../utils/redact";
 
 import {
@@ -568,7 +569,7 @@ export function AudioCastFlavour(props: AudioFlavourProps): React.ReactElement {
 							poster:
 								props.playerMetadata?.squaredPoster || props.playerMetadata?.poster,
 							liveStartDate: props.liveStartDate,
-							adTagUrl: props.playerAds?.adTagUrl,
+							adTagUrl: toCastAdTagUrl(props.playerAds?.adTagUrl),
 							hasNext: !!props.events?.onNext,
 							isLive: !!props.playerProgress?.isLive,
 							isDVR: sourceRef.current?.isDVR,

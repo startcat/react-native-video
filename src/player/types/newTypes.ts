@@ -79,7 +79,12 @@ export interface IPlayerAds {
 	 * `data:application/xml,<encodeURIComponent(xml)>`. The text must be
 	 * UTF-8. On iOS it is passed to IMA as `adsResponse`; on Android media3
 	 * reads it (non-base64 URIs are re-encoded as base64 first). The ad tag
-	 * URLs inside the VMAP are still requested by IMA.
+	 * URLs inside the VMAP are still requested by IMA. If the URI cannot be
+	 * decoded, the content plays without ads on both platforms.
+	 *
+	 * Cast flavours do not send a `data:` URI to the receiver (it would go
+	 * whole in the LOAD message, capped at 64 KB): on Cast it plays without
+	 * ads.
 	 */
 	adTagUrl?: string;
 	/**
@@ -114,8 +119,10 @@ export interface IPlayerAds {
 	 * - Android: `ImaAdsLoader.Builder.setVastLoadTimeoutMs`.
 	 *
 	 * Only finite values greater than 0 are used; otherwise the IMA default
-	 * applies. Read when the ads loader (Android) or the ad request (iOS) is
-	 * created, so changes apply to the next source.
+	 * applies. On Android it is read when the ads loader is created, together
+	 * with the player, so a change only applies once the player is recreated
+	 * (as with `language`). On iOS it is read for each ad request, so a
+	 * change applies to the next source.
 	 *
 	 * Only applies to local playback. Ignored by cast flavours.
 	 */
@@ -130,8 +137,10 @@ export interface IPlayerAds {
 	 * - Android: `ImaAdsLoader.Builder.setMediaLoadTimeoutMs`.
 	 *
 	 * Only finite values greater than 0 are used; otherwise the IMA default
-	 * applies. Read when the ads loader (Android) or the ads manager (iOS) is
-	 * created, so changes apply to the next source.
+	 * applies. On Android it is read when the ads loader is created, together
+	 * with the player, so a change only applies once the player is recreated
+	 * (as with `language`). On iOS it is read when the ads manager is
+	 * created, so a change applies to the next source.
 	 *
 	 * Only applies to local playback. Ignored by cast flavours.
 	 */

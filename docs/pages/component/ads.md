@@ -35,6 +35,8 @@ adTagUrl={`data:application/xml;base64,${base64}`}
 - iOS: the response is decoded and passed to IMA as `adsResponse`. If it cannot be decoded, the content plays without ads, as with an ad loading error.
 - Android: media3 reads the `data:` URI and passes it to IMA as the ads response. Percent-encoded URIs are converted to base64 first, because media3 decodes them twice and splits them at every comma.
 - IMA still requests the ad tags inside the VMAP, so `adVastLoadTimeoutMs` applies to them.
+- If the URI cannot be decoded (for example, an invalid `%` escape), the content plays without ads on both platforms.
+- Cast: the `Player` cast flavours do not send a `data:` URI to the receiver, because it would go whole in the LOAD message, which is capped at 64 KB. On Cast the content plays without ads.
 
 ### Timeouts
 
@@ -45,7 +47,7 @@ Two optional props set IMA's timeouts, in milliseconds. Without them, or with `0
 | `adVastLoadTimeoutMs` | Loading a VAST response: the ad tag request and every wrapper | `setVastLoadTimeoutMs` | `IMAAdsRequest.vastLoadTimeout` |
 | `adMediaLoadTimeoutMs` | Loading an ad media file; when it runs out, IMA skips to the next ad in the pod | `setMediaLoadTimeoutMs` | `IMAAdsRenderingSettings.loadVideoTimeout` (default 8 s) |
 
-They are read when the ads loader (Android) or the ad request and ads manager (iOS) are created, so a change applies to the next source.
+On Android they are read when the ads loader is created, which happens together with the player, so a change only applies once the player is recreated (as with `adLanguage`). On iOS they are read for each ad request and ads manager, so a change applies to the next source.
 
 ### With the `Player` component
 

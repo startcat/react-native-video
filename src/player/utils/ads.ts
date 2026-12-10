@@ -19,3 +19,13 @@ export const toAdTimeoutMs = (value?: number | null): number | undefined =>
 	typeof value === "number" && Number.isFinite(value) && value > 0
 		? Math.max(1, Math.round(value))
 		: undefined;
+
+/**
+ * PLAYER-584: `adTagUrl` para el receptor de Cast. Un VAST/VMAP en línea (`data:`)
+ * no se manda: iría entero en el LOAD (límite de 64 KB) y en el log de depuración.
+ * Con él, Cast reproduce sin anuncios.
+ */
+export const toCastAdTagUrl = (adTagUrl?: string | null): string | undefined =>
+	typeof adTagUrl === "string" && adTagUrl.length > 0 && !/^data:/i.test(adTagUrl)
+		? adTagUrl
+		: undefined;

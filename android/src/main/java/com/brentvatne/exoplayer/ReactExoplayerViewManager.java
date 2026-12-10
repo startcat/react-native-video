@@ -172,9 +172,15 @@ public class ReactExoplayerViewManager extends ViewGroupManager<ReactExoplayerVi
         }
 
         // PLAYER-584: un VAST/VMAP en línea (data:) se pasa a base64 para que media3 lo lea bien
-        Uri adTagUrl = Uri.parse(AdTagDataUri.normalize(uriString));
+        String normalized = AdTagDataUri.normalize(uriString);
+        if (normalized == null) {
+            // data: que no se puede decodificar: sin anuncios, como en iOS
+            DebugLog.e(TAG, "adTagUrl data: no se puede decodificar; se reproduce sin anuncios");
+            videoView.setAdTagUrl(null);
+            return;
+        }
 
-        videoView.setAdTagUrl(adTagUrl);
+        videoView.setAdTagUrl(Uri.parse(normalized));
     }
 
     @ReactProp(name = PROP_AD_LANGUAGE)
