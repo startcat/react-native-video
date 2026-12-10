@@ -105,6 +105,10 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
     #endif
     private var _didRequestAds = false
     private var _adPlaying = false
+    // PLAYER-587: the content reached its end (without repeat). After a post-roll, IMA asks
+    // to resume the content; playing an ended item again made NPAW open a third view.
+    // Cleared by a new source and by a seek.
+    private var _contentReachedEnd = false
     private var _savedAudioTrackCriteria: SelectedTrackCriteria?
     private var _savedTextTrackCriteria: SelectedTrackCriteria?
 
@@ -646,6 +650,7 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
 
     @objc
     func setSrc(_ source: NSDictionary!) {
+        _contentReachedEnd = false
         if self.isSetSourceOngoing || self.nextSource != nil {
             DebugLog("setSrc buffer request")
             self._player?.replaceCurrentItem(with: nil)
@@ -972,6 +977,9 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
             return
         }
 
+        // PLAYER-587: seeking back into an ended item makes it playable again.
+        _contentReachedEnd = false
+
         RCTPlayerOperations.seek(
             player: player,
             playerItem: item,
@@ -982,7 +990,12 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
             guard let self else { return }
 
             self._playerObserver.addTimeObserverIfNotSet()
-            self.setPaused(_paused)
+            // PLAYER-587: with an ad playing, IMA paused the content for it (a seek past a
+            // mid-roll). setPaused(true) would pause the ad instead, and nothing resumes it.
+            // The content stays paused, and IMA resumes it at the target after the break.
+            if !self._adPlaying {
+                self.setPaused(_paused)
+            }
             self.onVideoSeek?(["currentTime": NSNumber(value: Float(CMTimeGetSeconds(item.currentTime()))),
                                "seekTime": seekTime,
                                "target": self.reactTag])
@@ -1497,6 +1510,11 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
             return _contentPlayhead
         }
     #endif
+    /// PLAYER-587: whether the content reached its end and has not been restarted since.
+    func contentReachedEnd() -> Bool {
+        _contentReachedEnd
+    }
+
     func setAdPlaying(_ adPlaying: Bool) {
         _adPlaying = adPlaying
     }
@@ -1991,6 +2009,9 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
 
     @objc
     func handlePlayerItemDidReachEnd(notification: NSNotification!) {
+        if !_repeat, notification.object as? AVPlayerItem == _player?.currentItem {
+            _contentReachedEnd = true
+        }
         sendProgressUpdate(didEnd: true)
         onVideoEnd?(["target": reactTag as Any])
         #if RNUSE_GOOGLE_IMA

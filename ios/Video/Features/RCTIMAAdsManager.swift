@@ -278,7 +278,12 @@
             _video?.setAdPlaying(false)
             // Restore content track criteria so the content AVPlayerItem gets correct tracks.
             _video?.restoreTrackCriteriaAfterAd()
-            _video?.setPaused(false)
+            // PLAYER-587: after a post-roll the content has already ended. Playing it again
+            // made NPAW open a third view that kept pinging, and JS got a second end. The
+            // event below still goes out, so JS closes the break.
+            if _video?.contentReachedEnd() != true {
+                _video?.setPaused(false)
+            }
             // Unregister friendly obstructions to ensure touch events pass through
             unregisterAllFriendlyObstructions()
             
