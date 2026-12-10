@@ -74,6 +74,9 @@ export class DVRProgressManagerClass extends BaseProgressManager {
 		this._initialTimeWindowSeconds = options.dvrWindowSeconds || null; // Solo referencia
 		this._playbackType = options.playbackType || DVR_PLAYBACK_TYPE.WINDOW;
 		this._phaseManager = options.phaseManager;
+		// PLAYER-588: en la primera carga el flavour llama a reset() antes de crear el gestor,
+		// así que el goToLive diferido no se armaba nunca. Quien lo necesite lo pide al crearlo.
+		this._needsInitialGoToLive = !!options.initialGoToLive;
 
 		// Callbacks específicos del DVR
 		this._dvrCallbacks = {
@@ -399,13 +402,13 @@ export class DVRProgressManagerClass extends BaseProgressManager {
 			// onProgress, así que el flag se ejecutará cuando lleguen datos válidos. No hace falta
 			// un setTimeout adicional — evitamos el double-seek.
 			this._currentLogger?.info(
-				"checkInitialSeek iOS: goToLive already deferred via _needsInitialGoToLive from reset()"
+				`checkInitialSeek iOS: deferred goToLive armed: ${this._needsInitialGoToLive}`
 			);
 		} else if (mode === "player" && Platform.OS === "android" && !isLiveProgramRestricted) {
 			// Android: el seekableRange no está disponible en onLoad (llega en el primer onProgress).
 			// El flag ya fue activado en reset(), solo registramos el log.
 			this._currentLogger?.info(
-				"checkInitialSeek Android: goToLive already deferred via _needsInitialGoToLive from reset()"
+				`checkInitialSeek Android: deferred goToLive armed: ${this._needsInitialGoToLive}`
 			);
 		}
 	}

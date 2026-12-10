@@ -74,6 +74,7 @@ import { useNowPlaying } from "../../core/events/hooks/useNowPlaying";
 import { styles } from "../styles";
 import { resolveVodDuration } from "./vodDurationPolicy";
 import { scheduleProgressStateUpdate, updateProgressState } from "./progressStatePolicy";
+import { shouldArmInitialGoToLive } from "./dvrStartPolicy";
 
 import {
 	type ICommonData,
@@ -1039,6 +1040,9 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 				loggerEnabled: props.logger?.progressManager?.enabled,
 				loggerLevel: props.logger?.progressManager?.level,
 				playbackType: props.playerProgress?.liveValues?.playbackType,
+				// PLAYER-588: el reset() de onSourceChanged llega antes que este gestor en la
+				// primera carga; sin esto el goToLive inicial no se armaba.
+				initialGoToLive: shouldArmInitialGoToLive(Platform.OS),
 				getEPGProgramAt: props.hooks?.getEPGProgramAt,
 				onModeChange: handleOnDVRModeChange,
 				onProgramChange: handleOnDVRProgramChange,

@@ -447,7 +447,14 @@ export class SourceClass {
 		}
 	}
 
-	private calculateStartingPosition(): number {
+	private calculateStartingPosition(): number | undefined {
+		// PLAYER-588: en un directo no se pide posición. Con 0, RCTVideo en iOS hace un seek al
+		// inicio del item al quedar listo (el inicio de la ventana); sin ella (-1 en el nativo),
+		// AVPlayer arranca en el directo, como ExoPlayer. El falso VOD sigue como estaba.
+		if (this._isLive && !this._isFakeVOD) {
+			return undefined;
+		}
+
 		let startPosition = this._startPosition || 0;
 
 		if (!this._isLive && !!startPosition && startPosition > 0) {
