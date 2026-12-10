@@ -3,7 +3,11 @@
  *
  */
 
-import { PlayerAnalyticsEvents } from "@overon/react-native-overon-player-analytics-plugins";
+import {
+	PlayerAnalyticsEvents,
+	type AdBeginParams,
+	type AdBreakBeginParams,
+} from "@overon/react-native-overon-player-analytics-plugins";
 
 import type { OnReceiveAdEventData } from "../../../../types/events";
 
@@ -26,6 +30,11 @@ export class AdEventsHandler {
 	private lastAdProgressTickTs = 0;
 	private currentAdDurationMs?: number;
 	private currentAdType?: "preroll" | "midroll" | "postroll";
+	// Lo que recibieron los plugins al abrirse el corte y al empezar el anuncio
+	// en curso. Un plugin que llega en mitad los recibe al ponerse al día, para
+	// que los End que le lleguen después no le queden huérfanos (PLAYER-580).
+	private currentAdBreakBegin?: AdBreakBeginParams;
+	private currentAdBegin?: AdBeginParams;
 
 	constructor(analyticsEvents: PlayerAnalyticsEvents) {
 		this.analyticsEvents = analyticsEvents;
@@ -142,12 +151,13 @@ export class AdEventsHandler {
 		this.currentAdDurationMs = this.extractAdDuration(data);
 		this.currentAdType = this.extractAdType(data);
 
-		this.analyticsEvents.on("onAdBegin", {
+		this.currentAdBegin = {
 			adId: this.currentAdId,
 			adDuration: this.currentAdDurationMs,
 			adPosition: this.extractAdPosition(data),
 			adType: this.currentAdType,
-		});
+		};
+		this.analyticsEvents.on("onAdBegin", this.currentAdBegin);
 	};
 
 	private handleAdCompleted = () => {
@@ -206,17 +216,19 @@ export class AdEventsHandler {
 		this.lastAdProgressTickTs = 0;
 		this.currentAdDurationMs = undefined;
 		this.currentAdType = undefined;
+		this.currentAdBegin = undefined;
 	};
 
 	private handleAdBreakStarted = (data: OnReceiveAdEventData) => {
 		this.currentAdBreakId = this.extractAdBreakId(data);
 		this.adBreakSynthesized = false;
 
-		this.analyticsEvents.on("onAdBreakBegin", {
+		this.currentAdBreakBegin = {
 			adBreakId: this.currentAdBreakId,
 			adCount: this.extractAdCount(data),
 			adBreakPosition: this.extractAdBreakPosition(data),
-		});
+		};
+		this.analyticsEvents.on("onAdBreakBegin", this.currentAdBreakBegin);
 	};
 
 	private handleAdBreakEnded = () => {
@@ -225,6 +237,7 @@ export class AdEventsHandler {
 		});
 
 		this.currentAdBreakId = undefined;
+		this.currentAdBreakBegin = undefined;
 		this.adBreakSynthesized = false;
 		// Fix: el flag isAdPlaying se quedaba colgado si AD_BREAK_ENDED llegaba
 		// sin un COMPLETED previo (caso conocido en streams DAI/SSAI). Asegurar
@@ -240,6 +253,7 @@ export class AdEventsHandler {
 		}
 
 		this.currentAdBreakId = undefined;
+		this.currentAdBreakBegin = undefined;
 		this.adBreakSynthesized = false;
 		this.resetAdState();
 	};
@@ -269,11 +283,12 @@ export class AdEventsHandler {
 		this.currentAdBreakId = `adbreak_${Date.now()}_${this.adBreakSeq}`;
 		this.adBreakSynthesized = true;
 
-		this.analyticsEvents.on("onAdBreakBegin", {
+		this.currentAdBreakBegin = {
 			adBreakId: this.currentAdBreakId,
 			adCount: data ? this.extractAdCount(data) : undefined,
 			adBreakPosition: data ? this.extractAdBreakPosition(data) : undefined,
-		});
+		};
+		this.analyticsEvents.on("onAdBreakBegin", this.currentAdBreakBegin);
 	};
 
 	private closeSyntheticAdBreak = () => {
@@ -284,6 +299,7 @@ export class AdEventsHandler {
 			adBreakId: this.currentAdBreakId,
 		});
 		this.currentAdBreakId = undefined;
+		this.currentAdBreakBegin = undefined;
 		this.adBreakSynthesized = false;
 	};
 
@@ -480,4 +496,6 @@ export class AdEventsHandler {
 	getIsAdPlaying = () => this.isAdPlaying;
 	getCurrentAdId = () => this.currentAdId;
 	getCurrentAdBreakId = () => this.currentAdBreakId;
+	getCurrentAdBreakBegin = () => this.currentAdBreakBegin;
+	getCurrentAdBegin = () => this.currentAdBegin;
 }

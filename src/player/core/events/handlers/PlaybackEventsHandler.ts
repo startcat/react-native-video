@@ -3,7 +3,11 @@
  *
  */
 
-import { PlayerAnalyticsEvents } from "@overon/react-native-overon-player-analytics-plugins";
+import {
+	PlayerAnalyticsEvents,
+	type PositionUpdateParams,
+	type ProgressParams,
+} from "@overon/react-native-overon-player-analytics-plugins";
 import { PlayerError } from "../../../core/errors";
 
 import type {
@@ -18,6 +22,13 @@ export class PlaybackEventsHandler {
 	private isSeekInProgress = false;
 	private seekFromPosition?: number;
 	private seekToPosition?: number;
+	// Último tick de contenido que ha salido para los plugins. Un plugin que llega
+	// con el vídeo en marcha lo recibe antes de su onPlay, para empezar a medir
+	// desde la posición real (PLAYER-580).
+	private lastContentTick?: {
+		positionUpdate: PositionUpdateParams;
+		progress: ProgressParams;
+	};
 
 	constructor(analyticsEvents: PlayerAnalyticsEvents) {
 		this.analyticsEvents = analyticsEvents;
@@ -27,7 +38,8 @@ export class PlaybackEventsHandler {
 		data: OnProgressData,
 		positionMs: number,
 		durationMs: number,
-		isAdActive: boolean = false
+		isAdActive: boolean = false,
+		isAdBreakOpen: boolean = false
 	) => {
 		// Durante un break: no emitir onPositionUpdate ni onProgress (el progreso
 		// del Video nativo no se refiere al contenido). Tampoco actuamos sobre el
@@ -50,20 +62,28 @@ export class PlaybackEventsHandler {
 		}
 
 		// Actualizar posición - se dispara con cada evento onProgress del Video
-		this.analyticsEvents.on("onPositionUpdate", {
+		const positionUpdate: PositionUpdateParams = {
 			position: positionMs,
 			duration: durationMs,
 			bufferedPosition: data.seekableDuration * 1000,
-		});
+		};
+		this.analyticsEvents.on("onPositionUpdate", positionUpdate);
 
 		// Disparar evento de progreso - ya viene con la frecuencia correcta del reproductor
 		const percentageWatched = durationMs > 0 ? (positionMs / durationMs) * 100 : 0;
 
-		this.analyticsEvents.on("onProgress", {
+		const progress: ProgressParams = {
 			position: positionMs,
 			duration: durationMs,
 			percentageWatched,
-		});
+		};
+		this.analyticsEvents.on("onProgress", progress);
+
+		// Con el corte abierto y aún sin anuncio, el nativo manda un tick con la
+		// posición y la duración del anuncio (A15, PLAYER-538): no es contenido.
+		if (!isAdBreakOpen) {
+			this.lastContentTick = { positionUpdate, progress };
+		}
 	};
 
 	handlePlaybackStateChange = (data: OnPlaybackStateChangedData, wasPlaying: boolean) => {
@@ -150,7 +170,13 @@ export class PlaybackEventsHandler {
 		}
 	};
 
+	// Fuente nueva: la posición del tick anterior ya no vale.
+	clearLastContentTick = () => {
+		this.lastContentTick = undefined;
+	};
+
 	// Getters para acceso al estado
+	getLastContentTick = () => this.lastContentTick;
 	getIsSeekInProgress = () => this.isSeekInProgress;
 	getSeekFromPosition = () => this.seekFromPosition;
 	getSeekToPosition = () => this.seekToPosition;
