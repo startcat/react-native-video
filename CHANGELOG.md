@@ -1,5 +1,12 @@
 
 
+## [8.5.5](https://github.com/startcat/react-native-video/compare/v8.5.4...v8.5.5) (2026-12-10)
+
+
+### Bug Fixes
+
+* **ios:** el anuncio se reanuda al volver de una captura o del centro de control (PLAYER-579) ([d0b72a3](https://github.com/startcat/react-native-video/commit/d0b72a375d64595bef67ec2336db013975b79ac1))
+
 ## [8.5.4](https://github.com/startcat/react-native-video/compare/v8.5.3...v8.5.4) (2026-12-09)
 
 
