@@ -1,16 +1,36 @@
-### Notas para las apps (PLAYER-592, IMA)
-
-- **Duración del VOD con un mid-roll saltado como primer corte** («Continuar viendo» o una sesión reabierta pasado el corte): se quedaba en la del anuncio (0:10 con la barra llena en RFEF). Ahora la guarda de anuncio va desde `CONTENT_PAUSE_REQUESTED`, así que la app tampoco recibe como progreso el `currentTime` del anuncio antes de su `STARTED`, y el `onLoad` del contenido corrige una duración que salió del rango buscable.
-
-### Notas para las apps (PLAYER-593, DVR)
-
-- **«Ir al directo» en pausa:** el progreso se quedaba fijado al borde (retraso 0, «en directo») aunque luego se retrocediera con −10 s, también al reanudar. Ahora la llegada al borde se confirma también en pausa, y un salto que no va al borde (−10 s, +10 s, inicio del programa) cancela el seek al borde en tránsito, como ya hacía la barra. En Cast, ese −10 s ya no se toma por un seek al borde.
 
 
+## [8.5.8](https://github.com/startcat/react-native-video/compare/v8.5.7...v8.5.8) (2026-12-11)
+
+
+### Bug Fixes
+
+* **ads:** el error de IMA trae el código numérico y iOS avisa también del fallo de carga ([c9d2b02](https://github.com/startcat/react-native-video/commit/c9d2b02edb44614f0dc780916364c3bc4a4190e4))
+* **ads:** iOS no pausa el mid-roll al acabar un seek ni reanuda el contenido tras el postroll ([ae4e3cc](https://github.com/startcat/react-native-video/commit/ae4e3cc765baa81ab0726a3e054ce118a01cd3b5))
+* **ads:** iOS recuerda la pausa de JS durante el anuncio y una fuente nueva no hereda su estado ([c306f20](https://github.com/startcat/react-native-video/commit/c306f20312fb6d15ac7e24bc56184de4de6fde83))
+* **ads:** iOS restaura la pausa de JS tras el postroll y no pausa el anuncio desde applyModifiers ni tras un error ([0e79cac](https://github.com/startcat/react-native-video/commit/0e79cac2609004d49bb947dad3ae92d68c60b31a))
+* **ads:** la duración del VOD no se queda en la del anuncio con un mid-roll saltado ([95f1c27](https://github.com/startcat/react-native-video/commit/95f1c2743eebc9cec7ba0f99570637dc88917feb))
+* **ads:** LOADED antes de start() en iOS y el sin relleno no sale como fallo del corte ([fd1f97a](https://github.com/startcat/react-native-video/commit/fd1f97a39f9a92bb7419aee0f6bd1457da19a964))
+* **analytics:** el error de un anuncio llega como onAdError, el clic como onAdClick y el postroll con posición -1 ([d8412bf](https://github.com/startcat/react-native-video/commit/d8412bf1f160bc5bb5046afe2c623af7bd8a0957))
+* **dvr:** «Ver desde el inicio» pide la posición 0 y el falso VOD no salta al directo ([5479d93](https://github.com/startcat/react-native-video/commit/5479d935a18c268f234260c453db5a5f9cc237fc)), closes [#41](https://github.com/startcat/react-native-video/issues/41)
+* **dvr:** en iOS el directo con DVR abre en el borde y cuenta el tiempo desde la ventana ([749fc43](https://github.com/startcat/react-native-video/commit/749fc43b9a6596f03104dce74aa4b1849ad95b3d))
+* **dvr:** tras «Ir al directo» en pausa, el progreso ya no se queda fijado al borde ([b176138](https://github.com/startcat/react-native-video/commit/b176138923329e1cb76a17866ef78a40b358705e))
+* **dvr:** un falso VOD cancela el goToLive inicial al cargar ([0080cce](https://github.com/startcat/react-native-video/commit/0080cce8d5173f259bbf49864209a834be9bdfc5))
+* **ios:** en directo con IMA, el contenido también espera a que IMA decida el pre-roll ([354b308](https://github.com/startcat/react-native-video/commit/354b308768e079fa4156847a742412e16ce353ec))
+* **ios:** en VOD con IMA, el contenido espera a que IMA decida el pre-roll ([2f35320](https://github.com/startcat/react-native-video/commit/2f353209d8217cd77a5b261cd44b1f7b16993b6c))
+
+Tickets de la 8.5.8:
+
+- **PLAYER-585:** eventos de anuncio, error y clic.
+- **PLAYER-587:** mid-roll congelado en iOS y postroll.
+- **PLAYER-588:** DVR en iOS (`RCTLiveTimeBase`).
+- **PLAYER-591:** iOS retiene el contenido hasta que IMA decide, en VOD y en directo.
+- **PLAYER-592:** duración con un mid-roll saltado.
+- **PLAYER-593:** «Ir al directo» en pausa.
+
+Estos cambios alteran las cifras de NPAW y Comscore: el postroll cuenta como `post`, el número real de anuncios y el pre-roll de iOS como `pre`. El detalle está en las notas de cada ticket.
 
 ### Notas para las apps (PLAYER-585)
-
-Van con la 8.5.8. Release-it pone encima la lista de commits de la versión.
 
 - **Adobe:** el postroll va con `adBreakPosition: -1`. Adobe 0.3.8 o anterior lo redondea a `0` y lo da como preroll. **ETB On (Adobe 0.3.7) tiene que subir a la versión de Adobe con PLAYER-585 (0.3.9) antes que a este fork.**
 - **NPAW, Youbora:** los errores de anuncio llegan como `/adError` (con Youbora 3.7.0). Con NPAW 7.3.34 (`asyncAdError`), un error sin anuncio empezado suma un anuncio al corte, y sin corte abierto suma un corte, así que la numeración de los cortes siguientes se desplaza. El postroll deja de verse como `pre`.
@@ -30,6 +50,13 @@ Van con la 8.5.8. Release-it pone encima la lista de commits de la versión.
 - **Mientras se espera** (lo que tarda IMA en cargar el pre-roll, como antes, pero ahora sin contenido), el reproductor muestra el primer fotograma, sin progreso ni `onPlay`. El flavour no cambia.
 - **Cifras de NPAW** (iOS con pre-roll de IMA: ETB On, GUAU vídeo, Primeran y Joyful si lleva IMA): una sola vista, el corte como `pre` con el contenido parado, y el `/start` y el `/joinTime` después del `/adBreakStop` (en el iPad, en directo: de 37 a 47 ms y de 76 a 81 ms). La media del join de iOS baja.
 
+### Notas para las apps (PLAYER-592, IMA)
+
+- **Duración del VOD con un mid-roll saltado como primer corte** («Continuar viendo» o una sesión reabierta pasado el corte): se quedaba en la del anuncio (0:10 con la barra llena en RFEF). Ahora la guarda de anuncio va desde `CONTENT_PAUSE_REQUESTED`, así que la app tampoco recibe como progreso el `currentTime` del anuncio antes de su `STARTED`, y el `onLoad` del contenido corrige una duración que salió del rango buscable.
+
+### Notas para las apps (PLAYER-593, DVR)
+
+- **«Ir al directo» en pausa:** el progreso se quedaba fijado al borde (retraso 0, «en directo») aunque luego se retrocediera con −10 s, también al reanudar. Ahora la llegada al borde se confirma también en pausa, y un salto que no va al borde (−10 s, +10 s, inicio del programa) cancela el seek al borde en tránsito, como ya hacía la barra. En Cast, ese −10 s ya no se toma por un seek al borde.
 
 ## [8.5.7](https://github.com/startcat/react-native-video/compare/v8.5.6...v8.5.7) (2026-12-10)
 
