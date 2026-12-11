@@ -4,21 +4,22 @@ import Foundation
 ///
 /// IMA cliente en iOS pide pausar el contenido para el pre-roll (`CONTENT_PAUSE_REQUESTED`) cuando
 /// el contenido ya suena. El fork pedía los anuncios en el primer tick que avanzaba, así que en un
-/// VOD sonaba ~1 s de contenido antes del corte, y el SDK de NPAW partía la vista en dos. La guía de
-/// IMA para iOS no arranca el contenido hasta saber si hay pre-roll.
+/// VOD sonaba ~1 s de contenido antes del corte, y el SDK de NPAW partía la vista en dos. En directo
+/// pasaba lo mismo cuando el contenido arrancaba antes que el corte: Youbora mandaba el /start y el
+/// /joinTime antes y no había join tras el /adBreakStop. La guía de IMA para iOS no arranca el
+/// contenido hasta saber si hay pre-roll.
 ///
 /// Este tipo solo decide; `RCTVideo` lo alimenta con lo que pasa y aplica el resultado:
 /// - Con anuncios por pedir, el contenido espera desde que hay item (`arm`). Un `play` de JS mientras
 ///   tanto se guarda, pero no llega a AVPlayer.
-/// - En directo no se espera (IMA pide en el primer tick, como antes).
-/// - En VOD, la espera acaba cuando IMA pausa para el pre-roll (`adBreak`: manda el anuncio) o
-///   cuando ya se sabe que no lo habrá: VMAP sin corte en 0, `LOADED` de otro corte, PiP, un error,
-///   un `LOG` antes del corte, la reanudación o el tiempo máximo (`startContent`).
+/// - En VOD y en directo, la espera acaba cuando IMA pausa para el pre-roll (`adBreak`: manda el
+///   anuncio) o cuando ya se sabe que no lo habrá: VMAP sin corte en 0, `LOADED` de otro corte, PiP,
+///   un error, un `LOG` antes del corte, la reanudación o el tiempo máximo (`startContent`).
 /// - Hay una sola decisión por fuente: lo que llega después ya no toca el contenido (`idle`).
 struct RCTAdStartGate {
     enum Event: Equatable {
-        /// El item está listo. En directo no se espera.
-        case itemReady(isLive: Bool)
+        /// El item está listo (VOD o directo): se sigue esperando a IMA.
+        case itemReady
         /// `adsLoadedWith`: los cortes del VMAP (s; 0 pre-roll, -1 post-roll). Vacío con un VAST suelto.
         case adsLoaded(cuePoints: [Double])
         /// `LOADED`: el `timeOffset` del pod del anuncio, y si el fork va a llamar a `start()`
@@ -61,8 +62,8 @@ struct RCTAdStartGate {
 
         let outcome: Outcome
         switch event {
-        case let .itemReady(isLive):
-            outcome = isLive ? .startContent : .keepWaiting
+        case .itemReady:
+            outcome = .keepWaiting
         case let .adsLoaded(cuePoints):
             outcome = Self.expectsPreroll(cuePoints: cuePoints) ? .keepWaiting : .startContent
         case let .adLoaded(timeOffset, willStart):

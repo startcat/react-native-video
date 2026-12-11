@@ -113,7 +113,7 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
     // sets _paused to true; when the content is not resumed (post-roll after the end), it is
     // put back without play(), or a later seek/replay stayed paused while JS thought it played.
     private var _pausedBeforeAd: Bool?
-    // PLAYER-591: en VOD con IMA, el contenido espera a que IMA decida el pre-roll (ver
+    // PLAYER-591: con IMA (VOD y directo), el contenido espera a que IMA decida el pre-roll (ver
     // RCTAdStartGate). Mientras tanto, el play de JS se guarda en _paused sin llegar a AVPlayer.
     private var _adStartGate = RCTAdStartGate()
     // PLAYER-591: con posición de inicio (reanudar), los anuncios se piden al acabar ese seek, con
@@ -418,7 +418,7 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
         if currentTimeSecs >= 0 {
             #if RNUSE_GOOGLE_IMA
                 // PLAYER-591: con la espera del pre-roll, los anuncios se piden al querer arrancar
-                // (waitForAdStartDecision); esto queda para el directo y como respaldo.
+                // (waitForAdStartDecision); esto queda como respaldo.
                 if !_didRequestAds && currentTimeSecs >= 0.0001 && _adTagUrl != nil && !_adStartGate.isHolding {
                     requestAdsIfNeeded()
                 }
@@ -1935,13 +1935,13 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
         guard let _playerItem else { return }
 
         #if RNUSE_GOOGLE_IMA
-            // PLAYER-591: en VOD, los anuncios se piden ya y el contenido espera a IMA; en directo
-            // la espera acaba aquí y arranca como antes. Con posición de inicio, se piden al acabar
-            // ese seek (setSeek).
+            // PLAYER-591: los anuncios se piden ya y el contenido espera a IMA, en VOD y en directo
+            // (el salto inicial al borde del directo, de JS, se hace con el contenido parado). Con
+            // posición de inicio o un seek pendiente, se piden al acabar ese seek (setSeek).
             if _adStartGate.isHolding {
                 _requestAdsAfterInitialSeek = _startPosition > 0 || (_pendingSeek && _pendingSeekTime > 0)
             }
-            if handleAdStartEvent(.itemReady(isLive: _playerItem.duration.isIndefinite)) == .keepWaiting && !_paused {
+            if handleAdStartEvent(.itemReady) == .keepWaiting && !_paused {
                 waitForAdStartDecision()
             }
         #endif

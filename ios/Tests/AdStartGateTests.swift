@@ -24,7 +24,7 @@ class AdStartGateTests: XCTestCase {
     private func vodWaitingForAds() -> RCTAdStartGate {
         var gate = RCTAdStartGate()
         gate.arm(adsPending: true)
-        XCTAssertEqual(gate.handle(.itemReady(isLive: false)), .keepWaiting)
+        XCTAssertEqual(gate.handle(.itemReady), .keepWaiting)
         return gate
     }
 
@@ -35,7 +35,7 @@ class AdStartGateTests: XCTestCase {
         var gate = RCTAdStartGate()
         gate.arm(adsPending: false)
         XCTAssertFalse(gate.isHolding)
-        XCTAssertEqual(gate.handle(.itemReady(isLive: false)), .idle)
+        XCTAssertEqual(gate.handle(.itemReady), .idle)
         XCTAssertEqual(gate.handle(.timeout), .idle)
     }
 
@@ -43,16 +43,38 @@ class AdStartGateTests: XCTestCase {
         var gate = RCTAdStartGate()
         gate.arm(adsPending: true)
         XCTAssertTrue(gate.isHolding)
-        XCTAssertEqual(gate.handle(.itemReady(isLive: false)), .keepWaiting)
+        XCTAssertEqual(gate.handle(.itemReady), .keepWaiting)
         XCTAssertTrue(gate.isHolding)
     }
 
-    func testDirecto_noEspera() {
-        // En directo IMA sigue pidiendo en el primer tick, como antes.
+    func testDirectoConAnuncios_esperaComoElVOD() {
+        // El pre-roll de un directo también pausa el contenido: si arranca antes, Youbora manda el
+        // /start y el /joinTime antes del corte y no hay join tras el /adBreakStop (iPad e iPhone, 858).
         var gate = RCTAdStartGate()
         gate.arm(adsPending: true)
-        XCTAssertEqual(gate.handle(.itemReady(isLive: true)), .startContent)
+        XCTAssertEqual(gate.handle(.itemReady), .keepWaiting)
+        XCTAssertTrue(gate.isHolding)
+        XCTAssertEqual(gate.handle(.adsLoaded(cuePoints: [0])), .keepWaiting)
+        XCTAssertEqual(gate.handle(.contentPauseRequested), .adBreak)
+    }
+
+    func testDirectoConAnuncios_arrancaSinPrerollConErrorConPiPOAlTiempoMaximo() {
+        let salidas: [RCTAdStartGate.Event] = [
+            .adsLoaded(cuePoints: [600, -1]), .adsFailed, .pictureInPicture, .timeout,
+        ]
+        for salida in salidas {
+            var gate = RCTAdStartGate()
+            gate.arm(adsPending: true)
+            XCTAssertEqual(gate.handle(.itemReady), .keepWaiting)
+            XCTAssertEqual(gate.handle(salida), .startContent, "Con \(salida)")
+        }
+    }
+
+    func testDirectoSinAnuncios_noEspera() {
+        var gate = RCTAdStartGate()
+        gate.arm(adsPending: false)
         XCTAssertFalse(gate.isHolding)
+        XCTAssertEqual(gate.handle(.itemReady), .idle)
     }
 
     // MARK: - Cue points del VMAP (adsLoadedWith)
