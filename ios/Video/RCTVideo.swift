@@ -113,6 +113,13 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
     // sets _paused to true; when the content is not resumed (post-roll after the end), it is
     // put back without play(), or a later seek/replay stayed paused while JS thought it played.
     private var _pausedBeforeAd: Bool?
+    // PLAYER-591: en VOD con IMA, el contenido espera a que IMA decida el pre-roll (ver
+    // RCTAdStartGate). Mientras tanto, el play de JS se guarda en _paused sin llegar a AVPlayer.
+    private var _adStartGate = RCTAdStartGate()
+    // PLAYER-591: con posición de inicio (reanudar), los anuncios se piden al acabar ese seek, con
+    // el contenido ya en su sitio, como antes: IMA decide qué corte toca.
+    private var _requestAdsAfterInitialSeek = false
+    private var _adStartTimeout: DispatchWorkItem?
     private var _savedAudioTrackCriteria: SelectedTrackCriteria?
     private var _savedTextTrackCriteria: SelectedTrackCriteria?
 
@@ -159,6 +166,8 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
 
     @objc
     func _onPictureInPictureEnter() {
+        // PLAYER-591: con PiP no hay anuncio de IMA; el contenido no espera más.
+        handleAdStartEvent(.pictureInPicture)
         onPictureInPictureStatusChanged?(["isActive": NSNumber(value: true)])
     }
 
@@ -168,6 +177,7 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
     }
 
     func handlePictureInPictureEnter() {
+        handleAdStartEvent(.pictureInPicture)
         onPictureInPictureStatusChanged?(["isActive": NSNumber(value: true)])
     }
 
@@ -407,9 +417,10 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
 
         if currentTimeSecs >= 0 {
             #if RNUSE_GOOGLE_IMA
-                if !_didRequestAds && currentTimeSecs >= 0.0001 && _adTagUrl != nil {
-                    _imaAdsManager.requestAds()
-                    _didRequestAds = true
+                // PLAYER-591: con la espera del pre-roll, los anuncios se piden al querer arrancar
+                // (waitForAdStartDecision); esto queda para el directo y como respaldo.
+                if !_didRequestAds && currentTimeSecs >= 0.0001 && _adTagUrl != nil && !_adStartGate.isHolding {
+                    requestAdsIfNeeded()
                 }
             #endif
             // PLAYER-588: en un directo, referido al inicio de la ventana buscable (como ExoPlayer).
@@ -625,6 +636,10 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
         }
         
         _player?.pause()
+        #if RNUSE_GOOGLE_IMA
+            // PLAYER-591: con anuncios por pedir, el contenido no arranca hasta que IMA decida.
+            _adStartGate.arm(adsPending: _adTagUrl != nil && !_didRequestAds)
+        #endif
         _playerItem = playerItem
         _playerObserver.needsLegibleOutputDelegate = onTextTrackDataChanged != nil
         _playerObserver.playerItem = _playerItem
@@ -674,6 +689,10 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
         // source in the middle of an ad left _adPlaying set and the new source did not start).
         _adPlaying = false
         _pausedBeforeAd = nil
+        // PLAYER-591: tampoco hereda la espera del pre-roll.
+        _adStartGate.reset()
+        cancelAdStartTimeout()
+        _requestAdsAfterInitialSeek = false
         if self.isSetSourceOngoing || self.nextSource != nil {
             DebugLog("setSrc buffer request")
             self._player?.replaceCurrentItem(with: nil)
@@ -975,6 +994,10 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
                 #if RNUSE_GOOGLE_IMA
                     _imaAdsManager.getAdsManager()?.resume()
                 #endif
+            } else if _adStartGate.isHolding {
+                // PLAYER-591: IMA aún no ha decidido el pre-roll. El play queda en _paused (abajo)
+                // y no llega a AVPlayer: ni suena contenido antes del corte ni sale onPlay hacia JS.
+                waitForAdStartDecision()
             } else {
                 if #available(iOS 10.0, *), !_automaticallyWaitsToMinimizeStalling {
                     _player?.playImmediately(atRate: _rate)
@@ -1017,10 +1040,15 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
             paused: _paused,
             seekTime: Float(itemSeekTime),
             seekTolerance: seekTolerance.floatValue
-        ) { [weak self] (_: Bool) in
+        ) { [weak self] (finished: Bool) in
             guard let self else { return }
 
             self._playerObserver.addTimeObserverIfNotSet()
+            // PLAYER-591: el contenido ya está en su posición de inicio; el setPaused de abajo pide
+            // los anuncios si JS quiere play.
+            if finished {
+                self._requestAdsAfterInitialSeek = false
+            }
             // PLAYER-587: with an ad playing, IMA paused the content for it (a seek past a
             // mid-roll). setPaused(true) would pause the ad instead, and nothing resumes it.
             // The content stays paused, and IMA resumes it at the target after the break.
@@ -1563,11 +1591,84 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
     func resumeContentAfterAd() {
         let pausedBefore = _pausedBeforeAd ?? false
         _pausedBeforeAd = nil
-        if _contentReachedEnd {
+        // PLAYER-591: tampoco hay play si JS estaba en pausa (p. ej. la pusieron mientras se
+        // esperaba al pre-roll): el contenido se queda como lo tiene JS.
+        if _contentReachedEnd || pausedBefore {
             _paused = pausedBefore
         } else {
             setPaused(false)
         }
+    }
+
+    /// Los anuncios no han podido cargar. Con la espera del pre-roll (PLAYER-591), el contenido
+    /// arranca si JS no lo tiene en pausa; sin ella, como antes.
+    func resumeContentAfterAdLoadFailure() {
+        if handleAdStartEvent(.adsFailed) == .idle {
+            setPaused(false)
+        }
+    }
+
+    // MARK: - PLAYER-591: espera del pre-roll
+
+    /// Algo que decide la espera del pre-roll. Con `startContent`, el contenido arranca si JS no lo
+    /// tiene en pausa; con `adBreak`, sigue parado y manda el anuncio (pauseContentForAd).
+    @discardableResult
+    func handleAdStartEvent(_ event: RCTAdStartGate.Event) -> RCTAdStartGate.Outcome {
+        let outcome = _adStartGate.handle(event)
+        switch outcome {
+        case .startContent:
+            cancelAdStartTimeout()
+            _requestAdsAfterInitialSeek = false
+            if !_paused && !_adPlaying && !_contentReachedEnd {
+                setPaused(false)
+            }
+        case .adBreak:
+            cancelAdStartTimeout()
+            _requestAdsAfterInitialSeek = false
+        case .idle, .keepWaiting:
+            break
+        }
+        return outcome
+    }
+
+    /// JS quiere play e IMA aún no ha decidido. Con el item listo se piden los anuncios (salvo que
+    /// falte el seek de inicio) y empieza a correr el tiempo máximo.
+    private func waitForAdStartDecision() {
+        #if RNUSE_GOOGLE_IMA
+            guard _player?.currentItem?.status == .readyToPlay else { return }
+            if !_requestAdsAfterInitialSeek {
+                requestAdsIfNeeded()
+            }
+            scheduleAdStartTimeout()
+        #endif
+    }
+
+    #if RNUSE_GOOGLE_IMA
+        private func requestAdsIfNeeded() {
+            guard !_didRequestAds, _adTagUrl != nil else { return }
+            _didRequestAds = true
+            _imaAdsManager.requestAds()
+        }
+    #endif
+
+    private func scheduleAdStartTimeout() {
+        guard _adStartTimeout == nil else { return }
+        let timeout = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self._adStartTimeout = nil
+            self.handleAdStartEvent(.timeout)
+        }
+        _adStartTimeout = timeout
+        let seconds = RCTAdStartGate.maxWaitSeconds(
+            vastLoadTimeoutMs: _adVastLoadTimeoutMs,
+            mediaLoadTimeoutMs: _adMediaLoadTimeoutMs
+        )
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: timeout)
+    }
+
+    private func cancelAdStartTimeout() {
+        _adStartTimeout?.cancel()
+        _adStartTimeout = nil
     }
 
     func saveAndClearTrackCriteriaForAd() {
@@ -1717,6 +1818,8 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
             _imaAdsManager.teardown()
             _contentPlayhead = nil
         #endif
+        cancelAdStartTimeout()
+        _adStartGate.reset()
 
         self.removePlayerLayer()
 
@@ -1830,6 +1933,18 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
 
     func handleReadyToPlay() {
         guard let _playerItem else { return }
+
+        #if RNUSE_GOOGLE_IMA
+            // PLAYER-591: en VOD, los anuncios se piden ya y el contenido espera a IMA; en directo
+            // la espera acaba aquí y arranca como antes. Con posición de inicio, se piden al acabar
+            // ese seek (setSeek).
+            if _adStartGate.isHolding {
+                _requestAdsAfterInitialSeek = _startPosition > 0 || (_pendingSeek && _pendingSeekTime > 0)
+            }
+            if handleAdStartEvent(.itemReady(isLive: _playerItem.duration.isIndefinite)) == .keepWaiting && !_paused {
+                waitForAdStartDecision()
+            }
+        #endif
 
         Task {
             if self._pendingSeek {
