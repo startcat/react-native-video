@@ -30,6 +30,9 @@ export interface DVRProgressManagerOptions extends BaseProgressManagerOptions {
 	dvrWindowSeconds?: number;
 	playbackType?: DVR_PLAYBACK_TYPE;
 	phaseManager?: PlaybackPhaseManager;
+	// Arma el goToLive diferido desde la creación del gestor, sin esperar a reset().
+	// En la primera carga el flavour llama a reset() antes de crear el gestor (PLAYER-588).
+	initialGoToLive?: boolean;
 	getEPGProgramAt?: ((timestamp: number) => Promise<any>) | null;
 	onModeChange?: ((data: ModeChangeData) => void) | null;
 	onProgramChange?: ((data: ProgramChangeData) => void) | null;

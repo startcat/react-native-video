@@ -412,15 +412,30 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
                     _didRequestAds = true
                 }
             #endif
+            // PLAYER-588: en un directo, referido al inicio de la ventana buscable (como ExoPlayer).
+            let windowStart = liveWindowStart(_player?.currentItem)
+            let playableDuration = RCTVideoUtils.calculatePlayableDuration(_player, withSource: _source)
             onVideoProgress?([
-                "currentTime": currentTimeSecs,
-                "playableDuration": RCTVideoUtils.calculatePlayableDuration(_player, withSource: _source),
+                "currentTime": RCTLiveTimeBase.toWindowTime(currentTimeSecs, windowStart: windowStart),
+                "playableDuration": windowStart > 0
+                    ? NSNumber(value: RCTLiveTimeBase.toWindowTime(playableDuration.doubleValue, windowStart: windowStart))
+                    : playableDuration,
                 "atValue": currentTime?.value ?? .zero,
                 "currentPlaybackTime": NSNumber(value: Double(currentPlaybackTime?.timeIntervalSince1970 ?? 0 * 1000)).int64Value,
                 "target": reactTag,
                 "seekableDuration": RCTVideoUtils.calculateSeekableDuration(_player),
             ])
         }
+    }
+
+    /// PLAYER-588: inicio de la ventana buscable en la línea de tiempo del item si es un directo,
+    /// 0 si no lo es. El tiempo que va y viene de JS se cuenta desde ahí, como en ExoPlayer.
+    func liveWindowStart(_ item: AVPlayerItem?) -> Double {
+        guard let item, item.status == .readyToPlay else { return 0 }
+        return RCTLiveTimeBase.windowStart(
+            itemDuration: item.duration,
+            seekableRange: item.seekableTimeRanges.first?.timeRangeValue
+        )
     }
 
     var isSetSourceOngoing = false
@@ -993,11 +1008,14 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
         // PLAYER-587: seeking back into an ended item makes it playable again.
         _contentReachedEnd = false
 
+        // PLAYER-588: en un directo, JS pide el tiempo referido al inicio de la ventana buscable.
+        let itemSeekTime = RCTLiveTimeBase.toItemTime(seekTime.doubleValue, windowStart: liveWindowStart(item))
+
         RCTPlayerOperations.seek(
             player: player,
             playerItem: item,
             paused: _paused,
-            seekTime: seekTime.floatValue,
+            seekTime: Float(itemSeekTime),
             seekTolerance: seekTolerance.floatValue
         ) { [weak self] (_: Bool) in
             guard let self else { return }
@@ -1009,7 +1027,8 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
             if !self._adPlaying {
                 self.setPaused(_paused)
             }
-            self.onVideoSeek?(["currentTime": NSNumber(value: Float(CMTimeGetSeconds(item.currentTime()))),
+            let currentTime = RCTLiveTimeBase.toWindowTime(CMTimeGetSeconds(item.currentTime()), windowStart: self.liveWindowStart(item))
+            self.onVideoSeek?(["currentTime": NSNumber(value: Float(currentTime)),
                                "seekTime": seekTime,
                                "target": self.reactTag])
         }
@@ -1860,7 +1879,10 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
                 let audioTracks = await RCTVideoUtils.getAudioTrackInfo(self._player)
                 let textTracks = await RCTVideoUtils.getTextTrackInfo(self._player)
                 self.onVideoLoad?(["duration": NSNumber(value: duration),
-                                   "currentTime": NSNumber(value: Float(CMTimeGetSeconds(_playerItem.currentTime()))),
+                                   "currentTime": NSNumber(value: Float(RCTLiveTimeBase.toWindowTime(
+                                       CMTimeGetSeconds(_playerItem.currentTime()),
+                                       windowStart: self.liveWindowStart(_playerItem)
+                                   ))),
                                    "canPlayReverse": NSNumber(value: _playerItem.canPlayReverse),
                                    "canPlayFastForward": NSNumber(value: _playerItem.canPlayFastForward),
                                    "canPlaySlowForward": NSNumber(value: _playerItem.canPlaySlowForward),
@@ -2207,8 +2229,11 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
     @objc
     func getCurrentPlaybackTime(_ resolve: @escaping RCTPromiseResolveBlock, _ reject: @escaping RCTPromiseRejectBlock) {
         if let player = _playerItem {
-            let currentTime = RCTVideoUtils.getCurrentTime(playerItem: player)
-            resolve(currentTime)
+            let currentTime = RCTLiveTimeBase.toWindowTime(
+                Double(RCTVideoUtils.getCurrentTime(playerItem: player)),
+                windowStart: liveWindowStart(player)
+            )
+            resolve(Float(currentTime))
         } else {
             reject("PLAYER_NOT_AVAILABLE", "Player is not initialized.", nil)
         }

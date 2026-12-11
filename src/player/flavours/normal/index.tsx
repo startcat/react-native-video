@@ -74,6 +74,7 @@ import { useNowPlaying } from "../../core/events/hooks/useNowPlaying";
 import { styles } from "../styles";
 import { resolveVodDuration } from "./vodDurationPolicy";
 import { scheduleProgressStateUpdate, updateProgressState } from "./progressStatePolicy";
+import { shouldArmInitialGoToLive, shouldCancelInitialGoToLiveOnLoad } from "./dvrStartPolicy";
 
 import {
 	type ICommonData,
@@ -1039,6 +1040,13 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 				loggerEnabled: props.logger?.progressManager?.enabled,
 				loggerLevel: props.logger?.progressManager?.level,
 				playbackType: props.playerProgress?.liveValues?.playbackType,
+				// PLAYER-588: el reset() de onSourceChanged llega antes que este gestor en la
+				// primera carga; sin esto el goToLive inicial no se armaba.
+				initialGoToLive: shouldArmInitialGoToLive({
+					platformOS: Platform.OS,
+					playbackType: props.playerProgress?.liveValues?.playbackType,
+					isFakeVOD: sourceRef.current?.isFakeVOD,
+				}),
 				getEPGProgramAt: props.hooks?.getEPGProgramAt,
 				onModeChange: handleOnDVRModeChange,
 				onProgramChange: handleOnDVRProgramChange,
@@ -1719,6 +1727,17 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 		if (currentSourceType.current === "content" && !isContentLoadedRef.current) {
 			currentLogger.current?.debug("handleOnLoad - Processing content load");
 			phaseManagerRef.current.transition(PlaybackPhase.CONTENT_STARTING, "onLoad");
+
+			// PLAYER-588: un falso VOD no va al directo, aunque el goToLive inicial se armara antes
+			// de conocer la fuente (manifests tardíos) o con el reset() de onSourceChanged.
+			if (
+				shouldCancelInitialGoToLiveOnLoad({
+					isDVR: sourceRef.current?.isDVR,
+					isFakeVOD: sourceRef.current?.isFakeVOD,
+				})
+			) {
+				dvrProgressManagerRef.current?.cancelDeferredGoToLive();
+			}
 
 			// Para VOD, establecer la duración desde el evento onLoad
 			if (!sourceRef.current?.isLive && !sourceRef.current?.isDVR && e.duration) {
