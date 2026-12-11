@@ -755,6 +755,20 @@ export class DVRProgressManagerClass extends BaseProgressManager {
 	protected _handleSeekTo(playerTime: number): void {
 		this._currentLogger?.debug(`DVR seeking to: ${playerTime}`);
 
+		// PLAYER-593: un salto que no va al borde (−10 s, +10 s, inicio del programa) cancela el
+		// seek al borde en tránsito, como ya hace la barra. Si no, el progreso se quedaba en el
+		// borde hasta llegar a él, cosa que no pasa si el usuario se ha ido hacia atrás.
+		if (
+			this._pendingLiveEdgeSeek &&
+			this._seekableRange.end - playerTime > LIVE_EDGE_TOLERANCE
+		) {
+			this._pendingLiveEdgeSeek = false;
+			this._isLiveEdgePosition = false;
+			this._currentLogger?.debug(
+				`Seek away from live edge (${playerTime}s) - clearing pending live edge seek`
+			);
+		}
+
 		// Si estamos pausados, actualizar frozen position inmediatamente
 		if (this._isPaused || this._isBuffering) {
 			const newTimestamp = this._playerTimeToTimestamp(playerTime);
@@ -1036,6 +1050,21 @@ export class DVRProgressManagerClass extends BaseProgressManager {
 			return;
 		}
 
+		const offset = this._seekableRange.end - this._currentTime;
+
+		// Si hay un seek al live edge en tránsito, no sobreescribir _isLiveEdgePosition=true
+		// hasta que el player confirme haber llegado (offset dentro de tolerancia).
+		// PLAYER-593: la llegada se confirma también en pausa. Si no, tras «Ir al directo» en
+		// pausa el flag seguía puesto y el progreso se quedaba en el borde durante la pausa y
+		// al reanudar (el player, ya por detrás, no vuelve a acercarse al borde).
+		if (this._pendingLiveEdgeSeek && offset <= LIVE_EDGE_TOLERANCE) {
+			// El player ha llegado al live edge: confirmar y limpiar el flag
+			this._pendingLiveEdgeSeek = false;
+			this._currentLogger?.debug(
+				`Live edge seek confirmed (offset: ${offset}s) - clearing pending flag`
+			);
+		}
+
 		// No actualizar durante pausas o manual seeking (evita flickering)
 		if (this._isPaused || this._isBuffering || this._isManualSeeking) {
 			this._currentLogger?.debug(
@@ -1044,24 +1073,12 @@ export class DVRProgressManagerClass extends BaseProgressManager {
 			return;
 		}
 
-		const offset = this._seekableRange.end - this._currentTime;
-
-		// Si hay un seek al live edge en tránsito, no sobreescribir _isLiveEdgePosition=true
-		// hasta que el player confirme haber llegado (offset dentro de tolerancia).
 		if (this._pendingLiveEdgeSeek) {
-			if (offset <= LIVE_EDGE_TOLERANCE) {
-				// El player ha llegado al live edge: confirmar y limpiar el flag
-				this._pendingLiveEdgeSeek = false;
-				this._currentLogger?.debug(
-					`Live edge seek confirmed (offset: ${offset}s) - clearing pending flag`
-				);
-			} else {
-				// Seek aún en tránsito: mantener _isLiveEdgePosition=true y no emitir cambio
-				this._currentLogger?.debug(
-					`Live edge seek pending (offset: ${offset}s) - keeping isLiveEdge=true`
-				);
-				return;
-			}
+			// Seek aún en tránsito: mantener _isLiveEdgePosition=true y no emitir cambio
+			this._currentLogger?.debug(
+				`Live edge seek pending (offset: ${offset}s) - keeping isLiveEdge=true`
+			);
+			return;
 		}
 
 		const wasLiveEdge = this._isLiveEdgePosition;

@@ -1,3 +1,7 @@
+### Notas para las apps (PLAYER-593, DVR)
+
+- **«Ir al directo» en pausa:** el progreso se quedaba fijado al borde (retraso 0, «en directo») aunque luego se retrocediera con −10 s, también al reanudar. Ahora la llegada al borde se confirma también en pausa, y un salto que no va al borde (−10 s, +10 s, inicio del programa) cancela el seek al borde en tránsito, como ya hacía la barra. En Cast, ese −10 s ya no se toma por un seek al borde.
+
 
 
 ### Notas para las apps (PLAYER-585)
