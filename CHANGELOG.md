@@ -2,6 +2,10 @@
 
 - **Duración del VOD con un mid-roll saltado como primer corte** («Continuar viendo» o una sesión reabierta pasado el corte): se quedaba en la del anuncio (0:10 con la barra llena en RFEF). Ahora la guarda de anuncio va desde `CONTENT_PAUSE_REQUESTED`, así que la app tampoco recibe como progreso el `currentTime` del anuncio antes de su `STARTED`, y el `onLoad` del contenido corrige una duración que salió del rango buscable.
 
+### Notas para las apps (PLAYER-593, DVR)
+
+- **«Ir al directo» en pausa:** el progreso se quedaba fijado al borde (retraso 0, «en directo») aunque luego se retrocediera con −10 s, también al reanudar. Ahora la llegada al borde se confirma también en pausa, y un salto que no va al borde (−10 s, +10 s, inicio del programa) cancela el seek al borde en tránsito, como ya hacía la barra. En Cast, ese −10 s ya no se toma por un seek al borde.
+
 
 
 ### Notas para las apps (PLAYER-585)
