@@ -52,3 +52,29 @@ export function resolveVodDuration({
 
 	return { duration: 0, source: "none" };
 }
+
+/** De dónde salió la duración que tiene el `VodProgressManager`. */
+export type VodDurationOrigin = "load" | "prop" | "seekable";
+
+export interface ShouldReplaceVodDurationOnLoadInput {
+	/** Origen de la duración guardada; `null` si el contenido se dio por cargado sin ella. */
+	origin: VodDurationOrigin | null;
+	/** `e.duration` del `onLoad` del contenido (s). */
+	loadDuration?: number;
+}
+
+/**
+ * `onLoad` del contenido cuando ya estaba dado por cargado (PLAYER-592).
+ *
+ * El contenido se da por cargado en `handleOnProgress` tras un anuncio, con la duración
+ * del rango buscable. Si un tick del anuncio llega antes de su `STARTED`, esa duración es
+ * la del anuncio, y luego manda la guardada (prioridad 0 de `resolveVodDuration`). El
+ * `onLoad` del contenido la corrige si salió del rango buscable o si aún no hay; la de un
+ * `onLoad` anterior o la del consumidor no se tocan.
+ */
+export function shouldReplaceVodDurationOnLoad({
+	origin,
+	loadDuration,
+}: ShouldReplaceVodDurationOnLoadInput): boolean {
+	return isPositiveFinite(loadDuration) && origin !== "load" && origin !== "prop";
+}

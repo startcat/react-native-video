@@ -72,7 +72,12 @@ import { useVideoAnalytics } from "../../core/events/hooks/useVideoAnalytics";
 import { useNowPlaying } from "../../core/events/hooks/useNowPlaying";
 
 import { styles } from "../styles";
-import { resolveVodDuration } from "./vodDurationPolicy";
+import {
+	resolveVodDuration,
+	shouldReplaceVodDurationOnLoad,
+	type VodDurationOrigin,
+} from "./vodDurationPolicy";
+import { opensAdBreak } from "./adBreakPolicy";
 import { scheduleProgressStateUpdate, updateProgressState } from "./progressStatePolicy";
 import { shouldArmInitialGoToLive, shouldCancelInitialGoToLiveOnLoad } from "./dvrStartPolicy";
 
@@ -97,6 +102,9 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 	const postAdRestoreSafetyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const lastContentCurrentTimeRef = useRef<number>(0);
 	const preAdContentPositionRef = useRef<number>(-1);
+	// PLAYER-592: de dónde salió la duración del VOD, para que el onLoad del contenido
+	// corrija la del rango buscable (que puede ser la de un anuncio).
+	const vodDurationOriginRef = useRef<VodDurationOrigin | null>(null);
 	const iosInitialLiveEdgeGuardDoneRef = useRef<boolean>(false);
 	const [isContentLoaded, setIsContentLoaded] = useState<boolean>(false);
 	const isContentLoadedRef = useRef<boolean>(false);
@@ -330,6 +338,7 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 
 			// Reset progress managers solo para VOD
 			vodProgressManagerRef.current?.reset();
+			vodDurationOriginRef.current = null;
 			dvrProgressManagerRef.current?.reset();
 
 			// Determinar si debe reproducir tudum (solo para VOD)
@@ -450,6 +459,7 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 		// Reset completo de progress managers y sliderValues
 		setSliderValues(undefined);
 		vodProgressManagerRef.current?.reset();
+		vodDurationOriginRef.current = null;
 		dvrProgressManagerRef.current?.reset();
 
 		// Limpiar el video source actual
@@ -1751,6 +1761,7 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 					isBuffering: false,
 					isPaused: paused,
 				});
+				vodDurationOriginRef.current = "load";
 				// Initialize lastContentCurrentTimeRef from onLoad data (iOS: earlier than first onProgress)
 				// Prevents race condition where preroll ads start before onProgress fires with startPosition
 				currentLogger.current?.info(
@@ -1801,6 +1812,30 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 				}
 			}
 		} else if (currentSourceType.current === "content" && isContentLoadedRef.current) {
+			// PLAYER-592: VOD dado por cargado en handleOnProgress tras un anuncio. Si la duración
+			// salió del rango buscable puede ser la del anuncio: manda la del onLoad del contenido.
+			if (
+				!sourceRef.current?.isLive &&
+				!sourceRef.current?.isDVR &&
+				shouldReplaceVodDurationOnLoad({
+					origin: vodDurationOriginRef.current,
+					loadDuration: e.duration,
+				})
+			) {
+				currentLogger.current?.info(
+					`handleOnLoad - Content already loaded: VOD duration ${
+						vodProgressManagerRef.current?.duration ?? 0
+					}s (${vodDurationOriginRef.current ?? "none"}) → ${e.duration}s from load event`
+				);
+				vodProgressManagerRef.current?.updatePlayerData({
+					currentTime: e.currentTime || 0,
+					seekableRange: { start: 0, end: e.duration },
+					duration: e.duration,
+					isBuffering: false,
+					isPaused: paused,
+				});
+				vodDurationOriginRef.current = "load";
+			}
 			// iOS: onLoad puede llegar DESPUÉS de que el contenido ya estaba marcado como cargado.
 			// Dos casos:
 			// 1. Ads exitosas: IMA hace seek residual a posición pre-ads (~6s) al restaurar el item.
@@ -2091,6 +2126,10 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 					canTrustSeekable: isContentLoaded || hasAdFinishedRef.current,
 				});
 
+				if (durationSource === "prop" || durationSource === "seekable") {
+					vodDurationOriginRef.current = durationSource;
+				}
+
 				if (durationSource === "prop") {
 					currentLogger.current?.info(
 						`handleOnProgress - Initializing VOD duration from props.playerProgress.duration: ${effectiveDuration}s`
@@ -2264,11 +2303,19 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 			event: e.event,
 			data: e.data,
 		});
+		// PLAYER-592: el corte empieza en CONTENT_PAUSE_REQUESTED, no en STARTED. Entre los dos,
+		// Android ya está en el anuncio y sus ticks (seekableDuration del anuncio, currentTime ≈ 0)
+		// pasaban por el contenido. La guarda va desde la pausa; el resto, desde AD_BREAK_STARTED/STARTED.
+		if (opensAdBreak(e.event)) {
+			if (!isPlayingAdRef.current && e.event === "CONTENT_PAUSE_REQUESTED") {
+				currentLogger.current?.info("[ADS] Content pause requested: ad guard on");
+			}
+			isPlayingAdRef.current = true;
+		}
 		// Usar AD_BREAK para manejar pods de múltiples ads correctamente
 		// AD_BREAK_STARTED se emite al inicio del pod, AD_BREAK_ENDED al final
 		if (e.event === "AD_BREAK_STARTED" || e.event === "STARTED") {
 			currentLogger.current?.info(`[ADS] Ad break/ad started: ${e.event}`);
-			isPlayingAdRef.current = true;
 			phaseManagerRef.current.transition(PlaybackPhase.AD_PREROLL, "AD_BREAK_STARTED");
 			setIsPlayingAd(true);
 			// Deshabilitar subtítulos durante anuncios para evitar mostrarlos sobre el ad

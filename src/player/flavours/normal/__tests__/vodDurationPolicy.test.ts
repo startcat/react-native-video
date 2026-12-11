@@ -1,4 +1,4 @@
-import { resolveVodDuration } from "../vodDurationPolicy";
+import { resolveVodDuration, shouldReplaceVodDurationOnLoad } from "../vodDurationPolicy";
 
 /**
  * Duración del VOD en `handleOnProgress` — EITB-1844.
@@ -75,6 +75,38 @@ describe("vodDurationPolicy — resolveVodDuration", () => {
 					canTrustSeekable: true,
 				})
 			).toEqual({ duration: 1500, source: "seekable" });
+		}
+	});
+});
+
+/**
+ * `onLoad` del contenido con el contenido ya dado por cargado — PLAYER-592.
+ *
+ * Si la duración salió del rango buscable (o aún no hay), puede ser la de un anuncio:
+ * la del `onLoad` del contenido manda. La de un `onLoad` anterior o la del consumidor no
+ * se tocan.
+ */
+describe("vodDurationPolicy — shouldReplaceVodDurationOnLoad", () => {
+	it("sustituye una duración que salió del rango buscable (PLAYER-592)", () => {
+		expect(shouldReplaceVodDurationOnLoad({ origin: "seekable", loadDuration: 260 })).toBe(
+			true
+		);
+	});
+
+	it("pone la duración si el contenido se dio por cargado sin ella", () => {
+		expect(shouldReplaceVodDurationOnLoad({ origin: null, loadDuration: 260 })).toBe(true);
+	});
+
+	it("no toca la de un onLoad anterior ni la del consumidor", () => {
+		expect(shouldReplaceVodDurationOnLoad({ origin: "load", loadDuration: 10 })).toBe(false);
+		expect(shouldReplaceVodDurationOnLoad({ origin: "prop", loadDuration: 10 })).toBe(false);
+	});
+
+	it("no sustituye con una duración de onLoad no válida", () => {
+		for (const loadDuration of [0, NaN, -1, Infinity, undefined]) {
+			expect(shouldReplaceVodDurationOnLoad({ origin: "seekable", loadDuration })).toBe(
+				false
+			);
 		}
 	});
 });

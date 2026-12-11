@@ -1,0 +1,17 @@
+/**
+ * Inicio de un corte de IMA en el flavour normal (PLAYER-592).
+ *
+ * El corte empieza con `CONTENT_PAUSE_REQUESTED`, no con `STARTED`. En Android, entre los
+ * dos el reproductor ya está en el anuncio y sus ticks llegan como progreso: con
+ * `seekableDuration` igual a la duración del anuncio y `currentTime` ≈ 0. Si la guarda
+ * de anuncio (`isPlayingAdRef`) no está puesta, esos ticks pasan por el contenido: la
+ * duración del VOD se quedaba en la del anuncio (RFEF, mid-roll saltado al empezar
+ * pasado el corte) y la app recibía el `currentTime` del anuncio como progreso.
+ */
+
+const AD_BREAK_OPENING_EVENTS = new Set(["CONTENT_PAUSE_REQUESTED", "AD_BREAK_STARTED", "STARTED"]);
+
+/** El evento abre un corte: desde aquí, el progreso y el `onLoad` son del anuncio. */
+export function opensAdBreak(event: string | null | undefined): boolean {
+	return typeof event === "string" && AD_BREAK_OPENING_EVENTS.has(event);
+}

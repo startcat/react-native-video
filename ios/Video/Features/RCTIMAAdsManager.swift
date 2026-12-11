@@ -52,7 +52,7 @@
                     guard let adsResponse = RCTAdTagDataUri.decode(adTagUrl) else {
                         // Igual que un fallo de carga de IMA: el contenido sigue sin anuncios
                         print("Error loading ads: adTagUrl data: no se puede decodificar")
-                        _video.setPaused(false)
+                        _video.resumeContentAfterAdLoadFailure()
                         return
                     }
                     request = IMAAdsRequest(
@@ -79,6 +79,9 @@
                 }
 
                 adsLoader.requestAds(with: request)
+            } else {
+                // PLAYER-591: sin petición no hay decisión de IMA; el contenido no espera.
+                _video.handleAdStartEvent(.adsFailed)
             }
         }
 
@@ -141,6 +144,11 @@
             }
 
             adsManager.initialize(with: adsRenderingSettings)
+
+            // PLAYER-591: un VMAP sin corte en 0 no va a pausar el contenido: arranca ya, con el
+            // manager ya inicializado (IMA pide inicializarlo antes de reproducir el contenido).
+            let cuePoints = adsManager.adCuePoints.compactMap { ($0 as? NSNumber)?.doubleValue }
+            _video.handleAdStartEvent(.adsLoaded(cuePoints: cuePoints))
         }
 
         func adsLoader(_: IMAAdsLoader, failedWith adErrorData: IMAAdLoadingErrorData) {
@@ -152,7 +160,8 @@
             // recibe los errores del loader). Sin esto, la analítica no se enteraba en iOS.
             emitAdError(adErrorData.adError)
 
-            _video?.setPaused(false)
+            // PLAYER-591: con la espera del pre-roll, arranca si JS no lo tiene en pausa.
+            _video?.resumeContentAfterAdLoadFailure()
         }
 
         // PLAYER-585: código y tipo de IMA como números (el código es el mismo que el `codeNumber`
@@ -233,6 +242,19 @@
                 adsManagerStarted = true
                 adsManager.start()
             }
+
+            // PLAYER-591: lo que dice que no va a haber pre-roll suelta la espera del contenido.
+            // Un pre-roll la suelta en adsManagerDidRequestContentPause, a veces dentro de start().
+            switch event.type {
+            case .LOADED:
+                _video.handleAdStartEvent(.adLoaded(timeOffset: event.ad?.adPodInfo.timeOffset, willStart: !_pipEnabled()))
+            case .LOG:
+                _video.handleAdStartEvent(.adLog)
+            case .ALL_ADS_COMPLETED:
+                _video.handleAdStartEvent(.allAdsCompleted)
+            default:
+                break
+            }
         }
 
         func adsManager(_: IMAAdsManager, didReceive error: IMAAdError) {
@@ -250,11 +272,16 @@
             // PLAYER-587: the ad is over. With _adPlaying still true, setPaused(false) resumed the
             // ad instead of the content, and every later seek left the content paused.
             _video.setAdPlaying(false)
-            // Fall back to playing content (not an ended one: same as after a post-roll)
-            _video.resumeContentAfterAd()
+            // Fall back to playing content (not an ended one: same as after a post-roll).
+            // PLAYER-591: if the content was still waiting for the pre-roll, it starts unless JS paused it.
+            if _video.handleAdStartEvent(.adsFailed) == .idle {
+                _video.resumeContentAfterAd()
+            }
         }
 
         func adsManagerDidRequestContentPause(_: IMAAdsManager) {
+            // PLAYER-591: the pre-roll ends the wait; the content stays paused for it.
+            _video?.handleAdStartEvent(.contentPauseRequested)
             // Emit CONTENT_PAUSE_REQUESTED BEFORE pausing the content: in client-side IMA
             // this is the only signal that an ad break begins, and the JS analytics
             // pipeline needs it ahead of the content pause it causes (EITB-1702).
@@ -285,7 +312,11 @@
             // made NPAW open a third view that kept pinging, and JS got a second end. The
             // event below still goes out, so JS closes the break. resumeContentAfterAd puts
             // back the paused state JS had, without play(), so a later seek or replay plays.
-            _video?.resumeContentAfterAd()
+            // PLAYER-591: a resume without a pause, while the content waits for the pre-roll,
+            // starts it unless JS paused it.
+            if _video?.handleAdStartEvent(.contentResumeRequested) == .idle {
+                _video?.resumeContentAfterAd()
+            }
             // Unregister friendly obstructions to ensure touch events pass through
             unregisterAllFriendlyObstructions()
             

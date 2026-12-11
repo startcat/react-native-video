@@ -1,3 +1,7 @@
+### Notas para las apps (PLAYER-592, IMA)
+
+- **Duración del VOD con un mid-roll saltado como primer corte** («Continuar viendo» o una sesión reabierta pasado el corte): se quedaba en la del anuncio (0:10 con la barra llena en RFEF). Ahora la guarda de anuncio va desde `CONTENT_PAUSE_REQUESTED`, así que la app tampoco recibe como progreso el `currentTime` del anuncio antes de su `STARTED`, y el `onLoad` del contenido corrige una duración que salió del rango buscable.
+
 ### Notas para las apps (PLAYER-593, DVR)
 
 - **«Ir al directo» en pausa:** el progreso se quedaba fijado al borde (retraso 0, «en directo») aunque luego se retrocediera con −10 s, también al reanudar. Ahora la llegada al borde se confirma también en pausa, y un salto que no va al borde (−10 s, +10 s, inicio del programa) cancela el seek al borde en tránsito, como ya hacía la barra. En Cast, ese −10 s ya no se toma por un seek al borde.
@@ -17,6 +21,14 @@ Van con la 8.5.8. Release-it pone encima la lista de commits de la versión.
 
 - **Mid-roll congelado tras un seek** (RFEF-305): al acabar el seek del contenido, el fork volvía a aplicar la pausa, y con un anuncio en marcha eso pausaba el anuncio sin que nada lo reanudara. Pasaba al saltar un mid-roll con la barra. Ahora, con anuncio en marcha, el fin del seek no toca la pausa, e IMA reanuda el contenido en el destino al acabar el corte. Afecta a toda app con mid-rolls en iOS (ETB On en PRE, y GUAU, Primeran, Joyful y RFEF según su tag).
 - **El contenido ya no se reanuda tras el postroll:** IMA pedía reanudar un contenido que ya había acabado. En NPAW salía una tercera vista con `/ping` hasta salir del reproductor, y JS recibía un segundo fin. Ahora, si el contenido llegó al final (sin `repeat`), se manda igual `CONTENT_RESUME_REQUESTED` pero no se reanuda. El orden de iOS no cambia: el fin del contenido sigue llegando antes que el postroll.
+
+### Notas para las apps (PLAYER-591, iOS con IMA)
+
+- **El contenido ya no suena antes del pre-roll, en VOD ni en directo.** El fork pedía los anuncios a IMA cuando el contenido ya avanzaba, así que en VOD sonaba alrededor de 1 s antes del corte. Con el corte bien etiquetado como `pre` (PLAYER-585) y Youbora 3.7.1, el SDK de NPAW partía la vista en dos, y la segunda no tenía `/joinTime`. En directo, cuando el contenido arrancaba antes que el corte (siempre en el iPhone con la primera versión de este arreglo; a veces en el iPad, ya antes), Youbora mandaba el `/start` y el `/joinTime` antes del corte y no había join tras el `/adBreakStop`. Ahora los anuncios se piden en cuanto el item está listo, y el play de JS no llega a AVPlayer hasta que IMA decide. Si IMA pausa para el pre-roll, va el anuncio y después el contenido. El contenido arranca sin anuncio con un VMAP sin corte en 0 o un `LOADED` de otro corte (al cargar), con un error, un `LOG` antes del corte, la reanudación de IMA o PiP. Si IMA no decide, arranca al pasar el tiempo máximo: la suma de `vastLoadTimeoutMs` y `mediaLoadTimeoutMs` (10 s en RFEF), y nunca menos de 8 s.
+- **No cambia** sin `adTagUrl` (tampoco en directo) ni en la segunda fuente de una misma vista, porque el fork solo pide anuncios una vez por vista. Con posición de inicio (reanudar), los anuncios se piden al acabar ese seek, como antes, e IMA decide qué corte toca. Con `paused` en JS, no se piden hasta el play, como antes. En directo, el salto inicial al borde (PLAYER-588, desde JS) se hace con el contenido parado.
+- **La pausa de JS durante la espera se respeta:** el contenido no arranca. Si llega el pre-roll, al acabar se queda en pausa como lo tiene JS; antes daba play. Esto vale para cualquier corte que empiece o acabe con JS en pausa.
+- **Mientras se espera** (lo que tarda IMA en cargar el pre-roll, como antes, pero ahora sin contenido), el reproductor muestra el primer fotograma, sin progreso ni `onPlay`. El flavour no cambia.
+- **Cifras de NPAW** (iOS con pre-roll de IMA: ETB On, GUAU vídeo, Primeran y Joyful si lleva IMA): una sola vista, el corte como `pre` con el contenido parado, y el `/start` y el `/joinTime` después del `/adBreakStop` (en el iPad, en directo: de 37 a 47 ms y de 76 a 81 ms). La media del join de iOS baja.
 
 
 ## [8.5.7](https://github.com/startcat/react-native-video/compare/v8.5.6...v8.5.7) (2026-12-10)
