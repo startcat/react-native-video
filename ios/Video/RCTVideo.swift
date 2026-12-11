@@ -105,6 +105,14 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
     #endif
     private var _didRequestAds = false
     private var _adPlaying = false
+    // PLAYER-587: the content reached its end (without repeat). After a post-roll, IMA asks
+    // to resume the content; playing an ended item again made NPAW open a third view.
+    // Cleared by a new source and by a seek.
+    private var _contentReachedEnd = false
+    // PLAYER-587: _paused as JS left it before IMA paused the content for an ad. IMA's pause
+    // sets _paused to true; when the content is not resumed (post-roll after the end), it is
+    // put back without play(), or a later seek/replay stayed paused while JS thought it played.
+    private var _pausedBeforeAd: Bool?
     private var _savedAudioTrackCriteria: SelectedTrackCriteria?
     private var _savedTextTrackCriteria: SelectedTrackCriteria?
 
@@ -646,6 +654,11 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
 
     @objc
     func setSrc(_ source: NSDictionary!) {
+        _contentReachedEnd = false
+        // PLAYER-587: a new source does not inherit the ad state of the old one (changing the
+        // source in the middle of an ad left _adPlaying set and the new source did not start).
+        _adPlaying = false
+        _pausedBeforeAd = nil
         if self.isSetSourceOngoing || self.nextSource != nil {
             DebugLog("setSrc buffer request")
             self._player?.replaceCurrentItem(with: nil)
@@ -959,6 +972,11 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
         }
 
         _paused = paused
+        // PLAYER-587: a pause or play from JS during an ad is what has to come back after it
+        // (pausing during the post-roll and skipping it must not play on a later seek).
+        if _adPlaying && _pausedBeforeAd != nil {
+            _pausedBeforeAd = paused
+        }
     }
 
     @objc
@@ -972,6 +990,9 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
             return
         }
 
+        // PLAYER-587: seeking back into an ended item makes it playable again.
+        _contentReachedEnd = false
+
         RCTPlayerOperations.seek(
             player: player,
             playerItem: item,
@@ -982,7 +1003,12 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
             guard let self else { return }
 
             self._playerObserver.addTimeObserverIfNotSet()
-            self.setPaused(_paused)
+            // PLAYER-587: with an ad playing, IMA paused the content for it (a seek past a
+            // mid-roll). setPaused(true) would pause the ad instead, and nothing resumes it.
+            // The content stays paused, and IMA resumes it at the target after the break.
+            if !self._adPlaying {
+                self.setPaused(_paused)
+            }
             self.onVideoSeek?(["currentTime": NSNumber(value: Float(CMTimeGetSeconds(item.currentTime()))),
                                "seekTime": seekTime,
                                "target": self.reactTag])
@@ -1114,7 +1140,11 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
         setResizeMode(_resizeMode)
         setRepeat(_repeat)
         setControls(_controls)
-        setPaused(_paused)
+        // PLAYER-587: not during an ad (setPaused(true) would pause the ad: muting, volume, rate
+        // or coming back from background froze a mid-roll), and not on an ended item.
+        if !_adPlaying && !_contentReachedEnd {
+            setPaused(_paused)
+        }
         setAllowsExternalPlayback(_allowsExternalPlayback)
     }
 
@@ -1499,6 +1529,26 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
     #endif
     func setAdPlaying(_ adPlaying: Bool) {
         _adPlaying = adPlaying
+    }
+
+    /// PLAYER-587: IMA pauses the content for an ad; remember how JS had it first.
+    func pauseContentForAd() {
+        if _pausedBeforeAd == nil {
+            _pausedBeforeAd = _paused
+        }
+        setPaused(true)
+    }
+
+    /// PLAYER-587: back from an ad. With the content ended (post-roll), only the paused state
+    /// goes back, without play(); otherwise the content resumes as before.
+    func resumeContentAfterAd() {
+        let pausedBefore = _pausedBeforeAd ?? false
+        _pausedBeforeAd = nil
+        if _contentReachedEnd {
+            _paused = pausedBefore
+        } else {
+            setPaused(false)
+        }
     }
 
     func saveAndClearTrackCriteriaForAd() {
@@ -1991,6 +2041,9 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
 
     @objc
     func handlePlayerItemDidReachEnd(notification: NSNotification!) {
+        if !_repeat, notification.object as? AVPlayerItem == _player?.currentItem {
+            _contentReachedEnd = true
+        }
         sendProgressUpdate(didEnd: true)
         onVideoEnd?(["target": reactTag as Any])
         #if RNUSE_GOOGLE_IMA

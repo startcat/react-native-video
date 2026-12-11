@@ -1,5 +1,20 @@
 
 
+### Notas para las apps (PLAYER-585)
+
+Van con la 8.5.8. Release-it pone encima la lista de commits de la versión.
+
+- **Adobe:** el postroll va con `adBreakPosition: -1`. Adobe 0.3.8 o anterior lo redondea a `0` y lo da como preroll. **ETB On (Adobe 0.3.7) tiene que subir a la versión de Adobe con PLAYER-585 (0.3.9) antes que a este fork.**
+- **NPAW, Youbora:** los errores de anuncio llegan como `/adError` (con Youbora 3.7.0). Con NPAW 7.3.34 (`asyncAdError`), un error sin anuncio empezado suma un anuncio al corte, y sin corte abierto suma un corte, así que la numeración de los cortes siguientes se desplaza. El postroll deja de verse como `pre`.
+- **iOS:** ahora avisa de los fallos de carga de anuncios (`ERROR`), como Android. Pasa por la rama `ERROR` del flavour, la del anuncio en pausa de ETB On y Primeran.
+- **Comscore:** deja de tomar el play que sigue al postroll.
+
+### Notas para las apps (PLAYER-587, iOS con IMA)
+
+- **Mid-roll congelado tras un seek** (RFEF-305): al acabar el seek del contenido, el fork volvía a aplicar la pausa, y con un anuncio en marcha eso pausaba el anuncio sin que nada lo reanudara. Pasaba al saltar un mid-roll con la barra. Ahora, con anuncio en marcha, el fin del seek no toca la pausa, e IMA reanuda el contenido en el destino al acabar el corte. Afecta a toda app con mid-rolls en iOS (ETB On en PRE, y GUAU, Primeran, Joyful y RFEF según su tag).
+- **El contenido ya no se reanuda tras el postroll:** IMA pedía reanudar un contenido que ya había acabado. En NPAW salía una tercera vista con `/ping` hasta salir del reproductor, y JS recibía un segundo fin. Ahora, si el contenido llegó al final (sin `repeat`), se manda igual `CONTENT_RESUME_REQUESTED` pero no se reanuda. El orden de iOS no cambia: el fin del contenido sigue llegando antes que el postroll.
+
+
 ## [8.5.7](https://github.com/startcat/react-native-video/compare/v8.5.6...v8.5.7) (2026-12-10)
 
 

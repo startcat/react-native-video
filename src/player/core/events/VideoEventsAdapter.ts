@@ -393,6 +393,7 @@ export class VideoEventsAdapter {
 	destroy = () => {
 		this.isSessionActive = false;
 		this.pendingContentPlay = [];
+		this.adHandler?.destroy();
 		this.analyticsEvents.destroy();
 	};
 }

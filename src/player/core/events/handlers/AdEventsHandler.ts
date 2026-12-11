@@ -11,6 +11,42 @@ import {
 
 import type { OnReceiveAdEventData } from "../../../../types/events";
 
+/*
+ * PLAYER-585: eventos que analytics-plugins añade en la 1.2.0. Las apps compilan
+ * src/ del fork con su propia versión de analytics-plugins (hoy 1.0.x), cuyo
+ * EventMap no los tiene; por eso el fork los declara aquí y los emite con un `on`
+ * ampliado, en vez de con el EventMap de la 1.2.0. El despachador los pasa tal
+ * cual a los plugins, y los que no los conocen los ignoran.
+ */
+export interface AdErrorEventParams {
+	adId?: string;
+	adBreakId?: string;
+	/** Código de IMA: el número, el mismo en Android e iOS (p. ej. "402"). */
+	errorCode?: string;
+	errorMessage?: string;
+	errorType?: "load" | "play" | "other";
+	/** ERROR del SDK: el anuncio o el corte no siguen. LOG y AD_BREAK_FETCH_ERROR no lo son. */
+	fatal?: boolean;
+}
+
+export interface AdClickEventParams {
+	adId?: string;
+	url?: string;
+}
+
+type ExtraAdEvents = {
+	onAdError: AdErrorEventParams;
+	onAdClick: AdClickEventParams;
+};
+
+// El pod de IMA (AdPodInfo) tal como lo manda el nativo, en cadenas (Android) o números (iOS).
+type PodInfo = { podIndex?: unknown; timeOffset?: unknown; totalAds?: unknown };
+
+// Un LOG adLoadError y el AD_BREAK_FETCH_ERROR del mismo fallo llegan seguidos (Android),
+// en cualquier orden. El LOG manda: lleva el código (1009 es el sin relleno, que Youbora no
+// cuenta como error); el AD_BREAK_FETCH_ERROR solo sale si no llega su LOG en este tiempo.
+const NON_FATAL_LOAD_ERROR_DEDUP_MS = 1000;
+
 // Cadencia mínima entre ticks de onAdProgress emitidos a los plugins (ms).
 // Compensa la diferencia entre iOS (~4/s) y Android (~5-10/s) y se alinea con
 // la cadencia natural de onProgress del contenido en este repo.
@@ -35,6 +71,12 @@ export class AdEventsHandler {
 	// que los End que le lleguen después no le queden huérfanos (PLAYER-580).
 	private currentAdBreakBegin?: AdBreakBeginParams;
 	private currentAdBegin?: AdBeginParams;
+	// PLAYER-585: el pod del último LOADED llegado con el corte cerrado. En iOS,
+	// CONTENT_PAUSE_REQUESTED llega sin datos y el corte sale de aquí.
+	private loadedPod?: PodInfo;
+	// Último LOG de error de carga, y el AD_BREAK_FETCH_ERROR a la espera de su LOG.
+	private lastNonFatalLoadErrorTs = 0;
+	private pendingFetchError?: ReturnType<typeof setTimeout>;
 
 	constructor(analyticsEvents: PlayerAnalyticsEvents) {
 		this.analyticsEvents = analyticsEvents;
@@ -63,7 +105,15 @@ export class AdEventsHandler {
 				break;
 
 			case "ERROR":
-				this.handleAdError();
+				this.handleAdError(data);
+				break;
+
+			case "LOG":
+				this.handleAdLog(data);
+				break;
+
+			case "AD_BREAK_FETCH_ERROR":
+				this.handleAdBreakFetchError();
 				break;
 
 			case "AD_BREAK_STARTED":
@@ -95,8 +145,9 @@ export class AdEventsHandler {
 				this.handleAdProgress(data);
 				break;
 
+			// Android manda el nombre de IMA (CLICKED); iOS lo traduce a CLICK.
 			case "CLICK":
-			case "TAPPED":
+			case "CLICKED":
 				this.handleAdClick(data);
 				break;
 
@@ -108,15 +159,16 @@ export class AdEventsHandler {
 				this.handleAdImpression(data);
 				break;
 
-			// Android-only eventos informativos que no requieren acción
+			// Android-only eventos informativos que no requieren acción. TAPPED es el
+			// toque en el área del anuncio, no el clic de salida (PLAYER-585).
 			case "AD_BUFFERING":
 			case "AD_CAN_PLAY":
 			case "AD_METADATA":
 			case "DURATION_CHANGE":
 			case "INTERACTION":
 			case "LINEAR_CHANGED":
-			case "LOG":
 			case "SKIPPABLE_STATE_CHANGED":
+			case "TAPPED":
 			case "USER_CLOSE":
 			case "VIDEO_CLICKED":
 			case "VIDEO_ICON_CLICKED":
@@ -199,13 +251,177 @@ export class AdEventsHandler {
 		});
 	};
 
-	private handleAdError = () => {
-		this.analyticsEvents.on("onAdEnd", {
-			adId: this.currentAdId,
-			completed: false,
-		});
+	/*
+	 * PLAYER-585: un ERROR del SDK es fatal para el anuncio y el corte. Primero el
+	 * error, después el fin del anuncio si estaba sonando (sin él, el plugin cerraría
+	 * un anuncio que no empezó) y al final el cierre del corte, como pide la spec de
+	 * player-ads (P8). El flavour ya vuelve al contenido con ERROR; si después llega
+	 * CONTENT_RESUME_REQUESTED, el corte ya está cerrado y no se repite.
+	 */
+	private handleAdError = (data: OnReceiveAdEventData) => {
+		const adInProgress = this.isAdPlaying;
+		const adId = adInProgress ? this.currentAdId : undefined;
+		const raw = (data.data ?? {}) as Record<string, unknown>;
+
+		this.emitExtra(
+			"onAdError",
+			this.withoutUndefined({
+				adId,
+				adBreakId: this.currentAdBreakId,
+				errorCode: this.toErrorCode(raw.codeNumber) ?? this.toErrorCode(raw.code),
+				errorMessage: this.toText(raw.message),
+				errorType: this.toErrorType(raw.type),
+				fatal: true,
+			})
+		);
+
+		if (adInProgress) {
+			this.analyticsEvents.on("onAdEnd", {
+				adId,
+				completed: false,
+			});
+		}
 
 		this.resetAdState();
+		this.closeAdBreakAfterError();
+		// El pod de un LOADED anterior al error no es el del corte siguiente.
+		this.loadedPod = undefined;
+	};
+
+	/*
+	 * PLAYER-585: con VMAP, IMA da los fallos de un corte o de un anuncio del pod como
+	 * LOG (Android: adData plano; iOS: dentro de logData) y sigue con lo siguiente.
+	 * No es fatal: no se cierra nada.
+	 */
+	private handleAdLog = (data: OnReceiveAdEventData) => {
+		const raw = (data.data ?? {}) as Record<string, unknown>;
+		const log = (raw.logData && typeof raw.logData === "object" ? raw.logData : raw) as Record<
+			string,
+			unknown
+		>;
+		const type = this.toText(log.type);
+		const errorCode = this.toErrorCode(log.errorCode);
+		const isError = errorCode !== undefined || (type !== undefined && /error/i.test(type));
+		if (!isError) {
+			return;
+		}
+		let errorType: AdErrorEventParams["errorType"] = "other";
+		if (type && /load/i.test(type)) {
+			errorType = "load";
+		} else if (type && /play/i.test(type)) {
+			errorType = "play";
+		}
+		this.emitNonFatalError({
+			errorCode,
+			errorMessage: this.toText(log.errorMessage),
+			errorType,
+		});
+	};
+
+	// PLAYER-585: Android, un corte del VMAP que no se pudo pedir. IMA no da número.
+	// Si su LOG ya llegó, sobra; si no, espera a que llegue (y lo sustituya) antes de salir.
+	private handleAdBreakFetchError = () => {
+		if (Date.now() - this.lastNonFatalLoadErrorTs < NON_FATAL_LOAD_ERROR_DEDUP_MS) {
+			return;
+		}
+		this.cancelPendingFetchError();
+		const params = this.nonFatalParams({
+			errorCode: "AD_BREAK_FETCH_ERROR",
+			errorMessage: "Ad break fetch error",
+			errorType: "load",
+		});
+		this.pendingFetchError = setTimeout(() => {
+			this.pendingFetchError = undefined;
+			this.emitExtra("onAdError", params);
+		}, NON_FATAL_LOAD_ERROR_DEDUP_MS);
+	};
+
+	private cancelPendingFetchError = () => {
+		if (this.pendingFetchError !== undefined) {
+			clearTimeout(this.pendingFetchError);
+			this.pendingFetchError = undefined;
+		}
+	};
+
+	private emitNonFatalError = (
+		error: Omit<AdErrorEventParams, "fatal" | "adId" | "adBreakId">
+	) => {
+		if (error.errorType === "load") {
+			const now = Date.now();
+			const repeated = now - this.lastNonFatalLoadErrorTs < NON_FATAL_LOAD_ERROR_DEDUP_MS;
+			this.lastNonFatalLoadErrorTs = now;
+			// El LOG sustituye al AD_BREAK_FETCH_ERROR del mismo fallo que esperaba.
+			this.cancelPendingFetchError();
+			if (repeated) {
+				return;
+			}
+		}
+		this.emitExtra("onAdError", this.nonFatalParams(error));
+	};
+
+	private nonFatalParams = (
+		error: Omit<AdErrorEventParams, "fatal" | "adId" | "adBreakId">
+	): AdErrorEventParams =>
+		this.withoutUndefined({
+			adId: this.isAdPlaying ? this.currentAdId : undefined,
+			adBreakId: this.currentAdBreakId,
+			...error,
+			fatal: false,
+		});
+
+	private closeAdBreakAfterError = () => {
+		if (!this.currentAdBreakId) {
+			return;
+		}
+		this.analyticsEvents.on("onAdBreakEnd", {
+			adBreakId: this.currentAdBreakId,
+		});
+		this.currentAdBreakId = undefined;
+		this.currentAdBreakBegin = undefined;
+		this.adBreakSynthesized = false;
+	};
+
+	private emitExtra = <E extends keyof ExtraAdEvents>(event: E, payload: ExtraAdEvents[E]) => {
+		const on = this.analyticsEvents.on as unknown as (e: E, p: ExtraAdEvents[E]) => void;
+		on.call(this.analyticsEvents, event, payload);
+	};
+
+	private withoutUndefined = <T extends object>(params: T): T => {
+		const out: Record<string, unknown> = {};
+		for (const [k, v] of Object.entries(params)) {
+			if (v !== undefined) {
+				out[k] = v;
+			}
+		}
+		return out as T;
+	};
+
+	// El número de IMA como texto ("402"); si no es número, el texto tal cual
+	// (el nombre del enum de Android cuando no llega codeNumber).
+	private toErrorCode = (value: unknown): string | undefined => {
+		if (value === undefined || value === null || value === "") {
+			return undefined;
+		}
+		const n = Number(value);
+		if (Number.isFinite(n)) {
+			return String(n);
+		}
+		return typeof value === "string" ? value : undefined;
+	};
+
+	private toText = (value: unknown): string | undefined =>
+		typeof value === "string" && value.length > 0 ? value : undefined;
+
+	// Android: "LOAD"/"PLAY". iOS: IMAErrorType (1 carga, 2 reproducción).
+	private toErrorType = (value: unknown): "load" | "play" | "other" => {
+		const v = String(value ?? "").toUpperCase();
+		if (v === "LOAD" || v === "1") {
+			return "load";
+		}
+		if (v === "PLAY" || v === "2") {
+			return "play";
+		}
+		return "other";
 	};
 
 	private resetAdState = () => {
@@ -232,9 +448,12 @@ export class AdEventsHandler {
 	};
 
 	private handleAdBreakEnded = () => {
-		this.analyticsEvents.on("onAdBreakEnd", {
-			adBreakId: this.currentAdBreakId,
-		});
+		// PLAYER-585: si un ERROR ya cerró el corte, no se cierra otra vez.
+		if (this.currentAdBreakId) {
+			this.analyticsEvents.on("onAdBreakEnd", {
+				adBreakId: this.currentAdBreakId,
+			});
+		}
 
 		this.currentAdBreakId = undefined;
 		this.currentAdBreakBegin = undefined;
@@ -283,10 +502,14 @@ export class AdEventsHandler {
 		this.currentAdBreakId = `adbreak_${Date.now()}_${this.adBreakSeq}`;
 		this.adBreakSynthesized = true;
 
+		// PLAYER-585: si el evento no trae el pod (iOS), el del último LOADED.
+		const podSource = this.podSourceFor(data);
+		this.loadedPod = undefined;
+
 		this.currentAdBreakBegin = {
 			adBreakId: this.currentAdBreakId,
-			adCount: data ? this.extractAdCount(data) : undefined,
-			adBreakPosition: data ? this.extractAdBreakPosition(data) : undefined,
+			adCount: podSource ? this.extractAdCount(podSource) : undefined,
+			adBreakPosition: podSource ? this.extractAdBreakPosition(podSource) : undefined,
 		};
 		this.analyticsEvents.on("onAdBreakBegin", this.currentAdBreakBegin);
 	};
@@ -345,12 +568,60 @@ export class AdEventsHandler {
 		});
 	};
 
+	// PLAYER-585: el clic de salida («Más información»). IMA no da la URL.
 	private handleAdClick = (data: OnReceiveAdEventData) => {
 		console.log(`[AdEventsHandler] Ad clicked: ${data.event}`);
+		this.emitExtra("onAdClick", this.withoutUndefined({ adId: this.currentAdId }));
 	};
 
 	private handleAdLoaded = (data: OnReceiveAdEventData) => {
 		console.log(`[AdEventsHandler] Ad loaded: ${data.event}`);
+		if (!this.hasPodInfo(data.data)) {
+			return;
+		}
+		// PLAYER-585: con el corte cerrado, se guarda para el CONTENT_PAUSE_REQUESTED
+		// sin datos de iOS.
+		if (!this.currentAdBreakId) {
+			const d = data.data as PodInfo;
+			this.loadedPod = {
+				podIndex: d.podIndex,
+				timeOffset: d.timeOffset,
+				totalAds: d.totalAds,
+			};
+			return;
+		}
+		// Con el corte abierto suele ser la precarga del anuncio siguiente del mismo
+		// pod. Pero si la pausa llegó antes que el LOADED y el corte se abrió sin pod,
+		// se completa con este: el onAdBreakBegin ya salió, pero lo ven los plugins
+		// que llegan tarde (getCurrentAdBreakBegin, PLAYER-580).
+		const begin = this.currentAdBreakBegin;
+		if (begin && begin.adCount === undefined && begin.adBreakPosition === undefined) {
+			const adCount = this.extractAdCount(data);
+			const adBreakPosition = this.extractAdBreakPosition(data);
+			this.currentAdBreakBegin = {
+				...begin,
+				...(adCount !== undefined && { adCount }),
+				...(adBreakPosition !== undefined && { adBreakPosition }),
+			};
+		}
+	};
+
+	private hasPodInfo = (raw: unknown): boolean => {
+		const d = raw as PodInfo | undefined;
+		return d?.podIndex != null || d?.timeOffset != null || d?.totalAds != null;
+	};
+
+	private podSourceFor = (data?: OnReceiveAdEventData): OnReceiveAdEventData | undefined => {
+		if (data && this.hasPodInfo(data.data)) {
+			return data;
+		}
+		if (this.loadedPod) {
+			return {
+				event: data?.event ?? "CONTENT_PAUSE_REQUESTED",
+				data: { ...((data?.data as object) ?? {}), ...this.loadedPod },
+			} as OnReceiveAdEventData;
+		}
+		return data;
 	};
 
 	private handleAdImpression = (data: OnReceiveAdEventData) => {
@@ -427,16 +698,20 @@ export class AdEventsHandler {
 	};
 
 	private extractAdBreakPosition = (data: OnReceiveAdEventData): number | undefined => {
-		// En ms. `adBreakPosition` (s) si alguien lo manda; si no, el
-		// `timeOffset` (s) del AdPodInfo, que en post-roll es -1 y no vale.
+		// En ms. `adBreakPosition` (s) si alguien lo manda; si no, el `timeOffset`
+		// (s) del AdPodInfo. El post-roll va como -1, el convenio de contratos que
+		// leen Youbora y Comscore (PLAYER-585): antes se descartaba y NPAW deducía
+		// la posición (`pre`).
 		const d = data.data as any;
 		if (d?.adBreakPosition) {
 			return Number(d.adBreakPosition) * 1000;
 		}
 		const offset = Number(d?.timeOffset);
-		return d?.timeOffset != null && Number.isFinite(offset) && offset >= 0
-			? Math.round(offset * 1000)
-			: undefined;
+		if (d?.timeOffset != null && Number.isFinite(offset)) {
+			return offset < 0 ? -1 : Math.round(offset * 1000);
+		}
+		const podIndex = Number(d?.podIndex);
+		return d?.podIndex != null && podIndex === -1 ? -1 : undefined;
 	};
 
 	/*
@@ -495,6 +770,11 @@ export class AdEventsHandler {
 
 	getIsAdPlaying = () => this.isAdPlaying;
 	getCurrentAdId = () => this.currentAdId;
+	// PLAYER-585: al soltar el reproductor, el AD_BREAK_FETCH_ERROR que esperaba su LOG no sale.
+	destroy = () => {
+		this.cancelPendingFetchError();
+	};
+
 	getCurrentAdBreakId = () => this.currentAdBreakId;
 	getCurrentAdBreakBegin = () => this.currentAdBreakBegin;
 	getCurrentAdBegin = () => this.currentAdBegin;

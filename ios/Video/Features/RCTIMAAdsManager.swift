@@ -148,7 +148,26 @@
                 print("Error loading ads: " + adErrorData.adError.message!)
             }
 
+            // PLAYER-585: avisar a JS también del fallo de carga, como Android (su AdErrorListener
+            // recibe los errores del loader). Sin esto, la analítica no se enteraba en iOS.
+            emitAdError(adErrorData.adError)
+
             _video?.setPaused(false)
+        }
+
+        // PLAYER-585: código y tipo de IMA como números (el código es el mismo que el `codeNumber`
+        // de Android; el tipo, 1 carga y 2 reproducción).
+        private func emitAdError(_ error: IMAAdError) {
+            guard let _video, _video.onReceiveAdEvent != nil else { return }
+            _video.onReceiveAdEvent?([
+                "event": "ERROR",
+                "data": [
+                    "message": error.message ?? "",
+                    "code": error.code.rawValue,
+                    "type": error.type.rawValue,
+                ],
+                "target": _video.reactTag!,
+            ])
         }
 
         // MARK: - IMAAdsManagerDelegate
@@ -163,18 +182,6 @@
             if _video.isMuted() {
                 adsManager.volume = 0
             }
-            // Play each ad once it has been loaded
-            // Only call start() once - the IMA SDK handles subsequent ads in a pod automatically
-            if event.type == IMAAdEventType.LOADED {
-                if _pipEnabled() {
-                    return
-                }
-                if !adsManagerStarted {
-                    adsManagerStarted = true
-                    adsManager.start()
-                }
-            }
-            
             // Reset the flag when all ads are completed so next ad request works correctly
             if event.type == IMAAdEventType.ALL_ADS_COMPLETED {
                 adsManagerStarted = false
@@ -216,6 +223,16 @@
                     ])
                 }
             }
+
+            // Play each ad once it has been loaded
+            // Only call start() once - the IMA SDK handles subsequent ads in a pod automatically
+            // PLAYER-585: after emitting LOADED. IMA can request the content pause inside
+            // start(); with LOADED still unsent, the break opened in JS without its pod (size
+            // and position). And with PiP the LOADED is emitted too; only start() is skipped.
+            if event.type == IMAAdEventType.LOADED && !_pipEnabled() && !adsManagerStarted {
+                adsManagerStarted = true
+                adsManager.start()
+            }
         }
 
         func adsManager(_: IMAAdsManager, didReceive error: IMAAdError) {
@@ -225,23 +242,16 @@
 
             guard let _video else { return }
 
-            if _video.onReceiveAdEvent != nil {
-                _video.onReceiveAdEvent?([
-                    "event": "ERROR",
-                    "data": [
-                        "message": error.message ?? "",
-                        "code": error.code,
-                        "type": error.type,
-                    ],
-                    "target": _video.reactTag!,
-                ])
-            }
+            emitAdError(error)
 
             // Restore track criteria in case ContentPause was called before the error
             // (if not, restoreTrackCriteriaAfterAd is a no-op since _saved* are nil)
             _video.restoreTrackCriteriaAfterAd()
-            // Fall back to playing content
-            _video.setPaused(false)
+            // PLAYER-587: the ad is over. With _adPlaying still true, setPaused(false) resumed the
+            // ad instead of the content, and every later seek left the content paused.
+            _video.setAdPlaying(false)
+            // Fall back to playing content (not an ended one: same as after a post-roll)
+            _video.resumeContentAfterAd()
         }
 
         func adsManagerDidRequestContentPause(_: IMAAdsManager) {
@@ -261,7 +271,7 @@
             // via handleTracksChange KVO, which would cause the ad to freeze.
             _video?.saveAndClearTrackCriteriaForAd()
             // Pause the content for the SDK to play ads.
-            _video?.setPaused(true)
+            _video?.pauseContentForAd()
             _video?.setAdPlaying(true)
         }
 
@@ -271,7 +281,11 @@
             _video?.setAdPlaying(false)
             // Restore content track criteria so the content AVPlayerItem gets correct tracks.
             _video?.restoreTrackCriteriaAfterAd()
-            _video?.setPaused(false)
+            // PLAYER-587: after a post-roll the content has already ended. Playing it again
+            // made NPAW open a third view that kept pinging, and JS got a second end. The
+            // event below still goes out, so JS closes the break. resumeContentAfterAd puts
+            // back the paused state JS had, without play(), so a later seek or replay plays.
+            _video?.resumeContentAfterAd()
             // Unregister friendly obstructions to ensure touch events pass through
             unregisterAllFriendlyObstructions()
             

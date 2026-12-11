@@ -81,6 +81,10 @@ export type OnReceiveAdEventData = Readonly<{
 		 * iOS only: Fired the first time each ad break ends. Applications must reenable seeking when this occurs (only used for dynamic ad insertion).
 		 */ | "AD_BREAK_ENDED"
 		/**
+		 * Android only: a VMAP ad break could not be fetched.
+		 */
+		| "AD_BREAK_FETCH_ERROR"
+		/**
 		 * Fires when an ad rule or a VMAP ad break would have played if autoPlayAdBreaks is false.
 		 */
 		| "AD_BREAK_READY"
@@ -120,6 +124,10 @@ export type OnReceiveAdEventData = Readonly<{
 		 * Fires when the ad is clicked.
 		 */
 		| "CLICK"
+		/**
+		 * Android only: the click-through, with IMA's own name (iOS sends it as CLICK).
+		 */
+		| "CLICKED"
 		/**
 		 * Fires when the ad completes playing.
 		 */
