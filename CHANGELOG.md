@@ -1,3 +1,11 @@
+### Notas para las apps (EITB-2168/2169/2170, iOS con IMA)
+
+Van con la versión siguiente a la 8.5.8. Release-it pone encima la lista de commits de la versión.
+
+- **Ya no se ve ningún fotograma del contenido antes del pre-roll.** Desde la 8.5.8 (PLAYER-591) el contenido no arranca ni suena hasta que IMA decide, pero `AVPlayerLayer` pintaba su primer fotograma con el player parado: en el iPhone, con la radio visual de GUAU en directo, asomaba entre 0,1 y 0,3 s antes del anuncio. Ahora, mientras espera, la capa del contenido está oculta (`RCTAdContentCurtain`) y se ve negro hasta el anuncio. Probado en el iPhone con GUAU y "Faktoria 2" de Euskadi Irratia, 5 de 5.
+- **Cuándo vuelve a verse:** al arrancar sin pre-roll (VMAP sin corte en 0, error, PiP o tiempo máximo), al acabar el corte (IMA devuelve el contenido) o, como red de seguridad, en cuanto el contenido avanza. Una fuente nueva o el desmontaje la quitan.
+- **No cambia** sin `adTagUrl`, en la segunda fuente de una misma vista ni con los mid-rolls y post-rolls, que no pasan por la espera. Solo afecta a la capa de vídeo propia (`controls` a `false`, lo que usan las apps de Overon); con los controles nativos de AVPlayerViewController no se oculta nada. El anuncio va en la vista de IMA, encima, y no se tapa.
+
 
 
 ## [8.5.8](https://github.com/startcat/react-native-video/compare/v8.5.7...v8.5.8) (2026-12-11)

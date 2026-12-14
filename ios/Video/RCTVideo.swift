@@ -116,6 +116,10 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
     // PLAYER-591: con IMA (VOD y directo), el contenido espera a que IMA decida el pre-roll (ver
     // RCTAdStartGate). Mientras tanto, el play de JS se guarda en _paused sin llegar a AVPlayer.
     private var _adStartGate = RCTAdStartGate()
+    // EITB-2168/2169/2170: mientras espera a IMA, el contenido no se ve (ver RCTAdContentCurtain).
+    // AVPlayerLayer pinta el primer fotograma con el player parado: sin esto asomaba antes del
+    // pre-roll. Solo con AVPlayerLayer (sin controles nativos); el anuncio va en la vista de IMA.
+    private var _adContentCurtain = RCTAdContentCurtain()
     // PLAYER-591: con posición de inicio (reanudar), los anuncios se piden al acabar ese seek, con
     // el contenido ya en su sitio, como antes: IMA decide qué corte toca.
     private var _requestAdsAfterInitialSeek = false
@@ -639,6 +643,8 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
         #if RNUSE_GOOGLE_IMA
             // PLAYER-591: con anuncios por pedir, el contenido no arranca hasta que IMA decida.
             _adStartGate.arm(adsPending: _adTagUrl != nil && !_didRequestAds)
+            _adContentCurtain.arm(holding: _adStartGate.isHolding)
+            applyAdContentCurtain()
         #endif
         _playerItem = playerItem
         _playerObserver.needsLegibleOutputDelegate = onTextTrackDataChanged != nil
@@ -691,6 +697,8 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
         _pausedBeforeAd = nil
         // PLAYER-591: tampoco hereda la espera del pre-roll.
         _adStartGate.reset()
+        _adContentCurtain.reset()
+        applyAdContentCurtain()
         cancelAdStartTimeout()
         _requestAdsAfterInitialSeek = false
         if self.isSetSourceOngoing || self.nextSource != nil {
@@ -1423,6 +1431,7 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
             _playerLayer = AVPlayerLayer(player: _player)
             _playerLayer?.frame = self.bounds
             _playerLayer?.needsDisplayOnBoundsChange = true
+            _playerLayer?.isHidden = _adContentCurtain.hidesContent
 
             // to prevent video from being animated when resizeMode is 'cover'
             // resize mode must be set before layer is added
@@ -1576,6 +1585,25 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
     #endif
     func setAdPlaying(_ adPlaying: Bool) {
         _adPlaying = adPlaying
+        if !adPlaying {
+            // Fin del corte (o error): IMA devuelve el contenido, que ya se puede ver.
+            _adContentCurtain.adBreakEnded()
+            applyAdContentCurtain()
+        }
+    }
+
+    /// Oculta o muestra la capa del contenido según la cortina, sin animación (CALayer anima
+    /// `isHidden` por defecto y el fotograma se vería al desvanecerse).
+    private func applyAdContentCurtain() {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in self?.applyAdContentCurtain() }
+            return
+        }
+        guard let _playerLayer, _playerLayer.isHidden != _adContentCurtain.hidesContent else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        _playerLayer.isHidden = _adContentCurtain.hidesContent
+        CATransaction.commit()
     }
 
     /// PLAYER-587: IMA pauses the content for an ad; remember how JS had it first.
@@ -1615,6 +1643,8 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
     @discardableResult
     func handleAdStartEvent(_ event: RCTAdStartGate.Event) -> RCTAdStartGate.Outcome {
         let outcome = _adStartGate.handle(event)
+        _adContentCurtain.apply(outcome)
+        applyAdContentCurtain()
         switch outcome {
         case .startContent:
             cancelAdStartTimeout()
@@ -1820,6 +1850,7 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
         #endif
         cancelAdStartTimeout()
         _adStartGate.reset()
+        _adContentCurtain.reset()
 
         self.removePlayerLayer()
 
@@ -2085,6 +2116,11 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
 
         onPlaybackRateChange?(["playbackRate": NSNumber(value: _player.rate),
                                "target": reactTag as Any])
+
+        if _player.rate > 0 && !_adPlaying && _adContentCurtain.hidesContent {
+            _adContentCurtain.contentStartedPlaying()
+            applyAdContentCurtain()
+        }
 
         if _playbackStalled && _player.rate > 0 {
             onPlaybackResume?(["playbackRate": NSNumber(value: _player.rate),
