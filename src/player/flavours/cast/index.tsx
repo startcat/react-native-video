@@ -53,6 +53,7 @@ import {
 	useCastVolume,
 } from "@overon/react-native-cast";
 import { isNaturalCastEnd } from "./castEndPolicy";
+import { decideCastRemoteSync } from "./castRemoteSync";
 
 import { handleErrorException, PlayerError, toPlayerError } from "../../core/errors";
 import {
@@ -85,6 +86,13 @@ export function CastFlavour(props: CastFlavourProps): React.ReactElement {
 	const [syncedMetadata, setSyncedMetadata] = useState(props.playerMetadata);
 	// Referencia para trackear la URL que nosotros cargamos localmente
 	const localLoadedUrlRef = useRef<string | null>(null);
+	// PLAYER-599: URL del último LOAD de este player, y si la tele aún no ha
+	// informado de él: hasta entonces, lo que informa es lo que tenía antes y no
+	// un cambio hecho desde otro dispositivo.
+	const ownLoadUrlRef = useRef<string | null>(null);
+	const awaitingOwnLoadRef = useRef<boolean>(false);
+	const playerMetadataRef = useRef(props.playerMetadata);
+	playerMetadataRef.current = props.playerMetadata;
 	// Referencia para indicar si estamos mostrando contenido remoto (cargado desde otro dispositivo)
 	const isRemoteContentRef = useRef<boolean>(false);
 
@@ -581,13 +589,29 @@ export function CastFlavour(props: CastFlavourProps): React.ReactElement {
 
 	// Sincronizar metadatos cuando el contenido cambia desde otro dispositivo
 	useEffect(() => {
+		if (!castConnected) return;
+		const decision = decideCastRemoteSync({
+			castUrl: castMedia.url,
+			localLoadedUrl: localLoadedUrlRef.current,
+			ownLoadUrl: ownLoadUrlRef.current,
+			awaitingOwnLoad: awaitingOwnLoadRef.current,
+		});
+		// PLAYER-599: la tele ya reproduce lo que cargamos. Si antes se tomó un
+		// estado por cambio remoto, se vuelve a los metadatos de las props.
+		if (decision === "own-content") {
+			awaitingOwnLoadRef.current = false;
+			if (isRemoteContentRef.current) {
+				currentLogger.current?.info(
+					"[CAST_SYNC] The receiver now reports our own content: back to props metadata"
+				);
+				isRemoteContentRef.current = false;
+				localLoadedUrlRef.current = castMedia.url ?? null;
+				setSyncedMetadata(playerMetadataRef.current);
+			}
+			return;
+		}
 		// Si tenemos una URL en el Cast y es diferente a la que nosotros cargamos localmente
-		if (
-			castConnected &&
-			castMedia.url &&
-			localLoadedUrlRef.current &&
-			castMedia.url !== localLoadedUrlRef.current
-		) {
+		if (decision === "remote-change") {
 			currentLogger.current?.info(
 				`[CAST_SYNC] Content changed from another device! Local URL: ${redactUrlTokens(String(localLoadedUrlRef.current))}, Cast URL: ${redactUrlTokens(String(castMedia.url))}`
 			);
@@ -944,6 +968,8 @@ export function CastFlavour(props: CastFlavourProps): React.ReactElement {
 		needsPostAdGoToLiveRef.current = false;
 		lastValidDVRDurationRef.current = 0;
 		localLoadedUrlRef.current = null;
+		ownLoadUrlRef.current = null;
+		awaitingOwnLoadRef.current = false;
 		postSeekWatchdogRef.current = null;
 		lastUserSeekAtRef.current = 0;
 
@@ -1224,6 +1250,9 @@ export function CastFlavour(props: CastFlavourProps): React.ReactElement {
 					// los tracks activos con nuestras preferencias locales
 					isJoiningExistingSessionRef.current = true;
 					prevActiveTrackIdsRef.current = [];
+					// PLAYER-599: lo que suena es nuestro contenido.
+					ownLoadUrlRef.current = castSource.uri;
+					awaitingOwnLoadRef.current = false;
 					setIsLoadingContent(false);
 					isChangingSource.current = false;
 					setIsContentLoaded(true);
@@ -1260,7 +1289,18 @@ export function CastFlavour(props: CastFlavourProps): React.ReactElement {
 
 					// Guardar la URL que estamos cargando localmente para detectar cambios remotos
 					localLoadedUrlRef.current = castSource.uri;
+					// PLAYER-599: lo que aún suena en la tele no es un cambio remoto.
+					// Si la tele ya informa de esta URL (vuelve a cargar lo mismo),
+					// no hay estado viejo que esperar: el efecto quizá no vuelva a
+					// correr y la espera se quedaría armada.
+					ownLoadUrlRef.current = castSource.uri;
+					awaitingOwnLoadRef.current = castMedia.url !== castSource.uri;
 					// Resetear el flag de contenido remoto ya que estamos cargando contenido local
+					// PLAYER-599: y volver a los metadatos de las props, que el
+					// estado viejo de la tele pudo cambiar.
+					if (isRemoteContentRef.current) {
+						setSyncedMetadata(playerMetadataRef.current);
+					}
 					isRemoteContentRef.current = false;
 
 					const success = await castManagerRef.current?.loadContent({
@@ -1297,6 +1337,8 @@ export function CastFlavour(props: CastFlavourProps): React.ReactElement {
 					}
 				} catch (error: any) {
 					setIsLoadingContent(false);
+					// PLAYER-599: el LOAD no ha llegado: la tele ya no va a informar de él.
+					awaitingOwnLoadRef.current = false;
 					currentLogger.current?.error(
 						`loadContentWithCastManager - Failed: ${redactJsonForLog(error)}`
 					);
