@@ -1290,8 +1290,11 @@ export function CastFlavour(props: CastFlavourProps): React.ReactElement {
 					// Guardar la URL que estamos cargando localmente para detectar cambios remotos
 					localLoadedUrlRef.current = castSource.uri;
 					// PLAYER-599: lo que aún suena en la tele no es un cambio remoto.
+					// Si la tele ya informa de esta URL (vuelve a cargar lo mismo),
+					// no hay estado viejo que esperar: el efecto quizá no vuelva a
+					// correr y la espera se quedaría armada.
 					ownLoadUrlRef.current = castSource.uri;
-					awaitingOwnLoadRef.current = true;
+					awaitingOwnLoadRef.current = castMedia.url !== castSource.uri;
 					// Resetear el flag de contenido remoto ya que estamos cargando contenido local
 					// PLAYER-599: y volver a los metadatos de las props, que el
 					// estado viejo de la tele pudo cambiar.
