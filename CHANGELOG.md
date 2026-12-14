@@ -1,3 +1,12 @@
+
+
+## [8.5.9](https://github.com/startcat/react-native-video/compare/v8.5.8...v8.5.9) (2026-12-14)
+
+
+### Bug Fixes
+
+* **ios:** el contenido no se ve mientras espera a que IMA decida el pre-roll ([15421ee](https://github.com/startcat/react-native-video/commit/15421ee24243abf53ab19bf794a38c73ccb1ec66))
+
 ### Notas para las apps (EITB-2168/2169/2170, iOS con IMA)
 
 Van con la versión siguiente a la 8.5.8. Release-it pone encima la lista de commits de la versión.
