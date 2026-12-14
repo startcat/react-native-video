@@ -1,5 +1,13 @@
 
 
+## [8.5.10](https://github.com/startcat/react-native-video/compare/v8.5.9...v8.5.10) (2026-12-14)
+
+
+### Bug Fixes
+
+* **cast:** al cambiar de contenido con la tele conectada, el player no se queda con los metadatos del anterior ([8768037](https://github.com/startcat/react-native-video/commit/8768037af2156e9d7b053a1e3ac1a8815b7a8c19))
+* **cast:** no esperar el estado de nuestro LOAD si la tele ya informa de esa URL ([bba5c4b](https://github.com/startcat/react-native-video/commit/bba5c4b8202e69535acf06ae2c134418519d48d9))
+
 ## [8.5.9](https://github.com/startcat/react-native-video/compare/v8.5.8...v8.5.9) (2026-12-14)
 
 
