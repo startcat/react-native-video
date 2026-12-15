@@ -1,4 +1,4 @@
-import { decideCastRemoteSync } from "../castRemoteSync";
+import { decideCastRemoteSync, isOwnCastProgress } from "../castRemoteSync";
 
 /**
  * PLAYER-599: con la tele reproduciendo A, el player abre B y manda su LOAD.
@@ -66,5 +66,36 @@ describe("castRemoteSync — decideCastRemoteSync (PLAYER-599)", () => {
 		expect(decideCastRemoteSync({ castUrl: C, localLoadedUrl: A, ownLoadUrl: null })).toBe(
 			"remote-change"
 		);
+	});
+});
+
+describe("tras una carga fallida (PLAYER-600)", () => {
+	it("lo que ya sonaba en la tele no es un cambio desde otro dispositivo", () => {
+		expect(
+			decideCastRemoteSync({
+				castUrl: "https://example.com/catalog/old",
+				localLoadedUrl: null,
+				ownLoadUrl: null,
+				awaitingOwnLoad: false,
+			})
+		).toBe("ignore");
+	});
+});
+
+describe("isOwnCastProgress (PLAYER-600)", () => {
+	const OLD = "https://example.com/catalog/old";
+	const OWN = "https://example.com/catalog/own";
+
+	it.each([
+		["sin cargar aún, la tele informa del anterior", OLD, OWN, false, false],
+		["sin cargar aún, el anterior tomado por cambio remoto", OLD, OLD, false, false],
+		["sin confirmar, nuestra URL con los datos del anterior (iOS)", OWN, OWN, false, false],
+		["sin confirmar y sin URL", null, OWN, false, false],
+		["confirmado", OWN, OWN, true, true],
+		["confirmado, sin URL", null, OWN, true, true],
+		["otro dispositivo cambió el contenido", OLD, OWN, true, false],
+		["otro dispositivo cambió el contenido y ya se aceptó", OLD, OLD, true, true],
+	])("%s", (_, castUrl, localLoadedUrl, ready, expected) => {
+		expect(isOwnCastProgress({ castUrl, localLoadedUrl, ready })).toBe(expected);
 	});
 });

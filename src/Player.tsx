@@ -61,6 +61,8 @@ export function Player(props: PlayerProps): React.ReactElement | null {
 	const playerLogger = useRef<Logger | null>(null);
 	const currentLogger = useRef<ComponentLogger | null>(null);
 	const playerProgress = useRef<IPlayerProgress | null>(null);
+	// PLAYER-600: directo con DVR que sonaba en la tele al perder la conexión.
+	const castRejoinUri = useRef<string | null>(null);
 
 	const isCasting = useRef<boolean>(false);
 	// Último reporte de watching progress (JOYF-428): marca de tiempo (ms) y posición (s).
@@ -420,6 +422,7 @@ export function Player(props: PlayerProps): React.ReactElement | null {
 					playerAds={props.playerAds}
 					// Custom data for Cast receiver
 					customDataForCast={props.customDataForCast}
+					castRejoinUri={castRejoinUri}
 					// Custom Components
 					components={props.components}
 					// Hooks
