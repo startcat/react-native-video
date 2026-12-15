@@ -22,6 +22,7 @@ struct RCTExternalStart {
 
     /// true una sola vez por fuente, en la primera lectura en la que el vídeo avanza en la tele.
     mutating func advanced(to time: Double, isPlaying: Bool, isExternalPlaybackActive: Bool) -> Bool {
+        guard time.isFinite else { return false }
         guard let previous = lastTime else {
             lastTime = time
             return false

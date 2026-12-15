@@ -28,6 +28,10 @@ class ExternalStartTests: XCTestCase {
         XCTAssertEqual(firstNotice([0, 0.01, 0.06, 0.11]), 3)
     }
 
+    func testUnaLecturaSinHoraNoEstorba() {
+        XCTAssertEqual(firstNotice([.nan, 0, 0.25]), 2)
+    }
+
     func testSinAirPlayOEnPausa_noAvisa() {
         XCTAssertNil(firstNotice([0, 0.25, 0.5], airPlay: false))
         XCTAssertNil(firstNotice([0, 0.25, 0.5], playing: false))
