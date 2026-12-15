@@ -942,12 +942,13 @@ export function CastFlavour(props: CastFlavourProps): React.ReactElement {
 		}
 	}, [castPlaying, paused]);
 
+	// El módulo solo lee el silencio de la tele al conectar o reanudar la sesión
+	// (`castVolume` es otro objeto cada vez): entre medias manda lo que diga el
+	// usuario. Si se comparase también al cambiar `muted`, el botón volvería al valor
+	// viejo y no habría forma de devolver el sonido.
 	useEffect(() => {
-		currentLogger.current?.debug(`useEffect muted - muted: ${!!muted}`);
-		if (castVolume.isMuted !== muted) {
-			setMuted(castVolume.isMuted);
-		}
-	}, [castVolume.isMuted, muted]);
+		setMuted(castVolume.isMuted);
+	}, [castVolume]);
 
 	// Track which content the flavour has actually processed. Parent consumers
 	// often regenerate `props.manifests` as a fresh array reference on every
