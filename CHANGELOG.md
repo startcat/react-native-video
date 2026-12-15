@@ -1,5 +1,21 @@
 
 
+## [8.5.15](https://github.com/startcat/react-native-video/compare/v8.5.14...v8.5.15) (2026-12-15)
+
+
+### Bug Fixes
+
+* **ios:** con AirPlay ya conectado, la carga acaba cuando la tele reproduce (PLAYER-605) ([b7d6cac](https://github.com/startcat/react-native-video/commit/b7d6cac7506f480bd38ad26cdb7b6d3df633c8dc))
+* **ios:** la carga con AirPlay acaba al avanzar el vídeo, y un corte ya empezado no se descarta (PLAYER-605, PLAYER-606) ([5af2c1b](https://github.com/startcat/react-native-video/commit/5af2c1bc448c74471ab4832266be0bb3cf2fcce8))
+* **ios:** la tele que se conecta con un anuncio cargado o en marcha tampoco se pierde (PLAYER-606) ([6842e85](https://github.com/startcat/react-native-video/commit/6842e851d6b462b5c7e4a3a9bcd7ac82c68e6077))
+* **ios:** los reproductores de anuncios no le quitan el AirPlay al contenido (PLAYER-606) ([43c4986](https://github.com/startcat/react-native-video/commit/43c498639aa1c15cd7ab4b2d3e50eed249292530))
+* **ios:** una lectura sin hora no anula el fin de la carga con AirPlay (PLAYER-605) ([118f811](https://github.com/startcat/react-native-video/commit/118f81135ed6b2939ca02b412d815fa939339740))
+
+
+### Features
+
+* **ads:** opción para no poner anuncios de IMA con AirPlay en iOS (PLAYER-606) ([3235b78](https://github.com/startcat/react-native-video/commit/3235b7880c10c4f0e82e2f417980372001d7bc57))
+
 ## [8.5.14](https://github.com/startcat/react-native-video/compare/v8.5.13...v8.5.14) (2026-12-15)
 
 
