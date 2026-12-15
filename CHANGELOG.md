@@ -1,5 +1,13 @@
 
 
+## [8.5.12](https://github.com/startcat/react-native-video/compare/v8.5.11...v8.5.12) (2026-12-15)
+
+
+### Bug Fixes
+
+* **cast:** el botón de silencio también devuelve el sonido de la tele ([1365927](https://github.com/startcat/react-native-video/commit/136592710a2e5088b0bb217a431226522a3425ab))
+* **cast:** el silencio se vuelve a leer al reanudar, y también en el Cast de audio ([b9d5773](https://github.com/startcat/react-native-video/commit/b9d577334406f321f9c4d31e0e041133ae53706b))
+
 ## [8.5.11](https://github.com/startcat/react-native-video/compare/v8.5.10...v8.5.11) (2026-12-15)
 
 
