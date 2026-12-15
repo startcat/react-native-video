@@ -61,6 +61,13 @@ export interface IPlayerProgress {
 	 * the window, where a fresh load begins. Default: seek to the live edge.
 	 */
 	keepCastPosition?: boolean;
+	/**
+	 * Cast, live: ask the receiver to start after the end of the window, so it
+	 * goes to the live edge and skips its entry ad break. Meant for resending a
+	 * live whose entry ad failed. Default: the receiver picks where to start, and
+	 * plays the ad.
+	 */
+	castSkipLiveEntryAd?: boolean;
 	isMuted?: boolean;
 	volume?: number;
 	hasNext?: boolean;
