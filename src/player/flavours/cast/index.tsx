@@ -179,6 +179,9 @@ export function CastFlavour(props: CastFlavourProps): React.ReactElement {
 	const rejoinUriRef = props.castRejoinUri ?? ownRejoinUriRef;
 	// Si la carga confirmada debe conservar la posición de la tele.
 	const keepPositionRef = useRef<boolean>(false);
+	// PLAYER-600: el módulo avisa de "contenido cargado" antes de que acabe
+	// `loadContent` cuando la tele ya lo tenía, y después si ha hecho falta un LOAD.
+	const loadedBeforeConfirmRef = useRef<boolean>(false);
 
 	// Control para evitar mezcla de sources
 	const currentSourceType = useRef<"tudum" | "content" | null>(null);
@@ -249,6 +252,7 @@ export function CastFlavour(props: CastFlavourProps): React.ReactElement {
 				"Cast Manager - Content loaded:",
 				redactUrlTokens(String(content.source.uri))
 			);
+			loadedBeforeConfirmRef.current = true;
 			setIsLoadingContent(false);
 			isChangingSource.current = false;
 			setIsContentLoaded(true);
@@ -1251,8 +1255,11 @@ export function CastFlavour(props: CastFlavourProps): React.ReactElement {
 	}, [loadContentSource]);
 
 	// PLAYER-600: la tele ya tiene nuestro contenido, por una carga o por unirse.
-	const markOwnContentReady = (uri: string) => {
-		keepPositionRef.current = !!keepCastPositionRef.current || rejoinUriRef.current === uri;
+	// Solo al unirse se conserva la posición: tras una carga, la primera que llega
+	// puede ser aún la del contenido anterior.
+	const markOwnContentReady = (uri: string, joined: boolean) => {
+		keepPositionRef.current =
+			joined && (!!keepCastPositionRef.current || rejoinUriRef.current === uri);
 		rejoinUriRef.current = null;
 		ownContentReadyRef.current = true;
 	};
@@ -1293,7 +1300,7 @@ export function CastFlavour(props: CastFlavourProps): React.ReactElement {
 					ownLoadUrlRef.current = castSource.uri;
 					// PLAYER-600: y su progreso vale; si no, la barra no se mueve.
 					localLoadedUrlRef.current = castSource.uri;
-					markOwnContentReady(castSource.uri);
+					markOwnContentReady(castSource.uri, true);
 					awaitingOwnLoadRef.current = false;
 					setIsLoadingContent(false);
 					isChangingSource.current = false;
@@ -1348,6 +1355,7 @@ export function CastFlavour(props: CastFlavourProps): React.ReactElement {
 						setSyncedMetadata(playerMetadataRef.current);
 					}
 					isRemoteContentRef.current = false;
+					loadedBeforeConfirmRef.current = false;
 
 					const success = await castManagerRef.current?.loadContent({
 						source: castSource,
@@ -1383,7 +1391,7 @@ export function CastFlavour(props: CastFlavourProps): React.ReactElement {
 					}
 					// Si entretanto se ha cargado otra cosa, esta confirmación no vale.
 					if (ownLoadUrlRef.current === castSource.uri) {
-						markOwnContentReady(castSource.uri);
+						markOwnContentReady(castSource.uri, loadedBeforeConfirmRef.current);
 					}
 				} catch (error: any) {
 					setIsLoadingContent(false);
