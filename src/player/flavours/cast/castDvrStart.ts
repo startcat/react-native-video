@@ -6,13 +6,13 @@
  * dos casos:
  *
  * - Al unirse a lo que ya suena no hay carga: la posición es la que eligió el
- *   usuario. Si la app lo pide (`playerProgress.keepCastPosition`), la tele
- *   sigue donde está.
+ *   usuario. Si la app lo pide (`playerProgress.keepCastPosition`), o si este
+ *   player vuelve a la tele tras perder la conexión, sigue donde está.
  * - Ese salto se puede perder: `onLoad` lo cancela si llega antes que el primer
  *   progreso, o la tele no le hace caso porque aún está cargando. Si una vez
  *   cargado sigue al inicio de la ventana, se vuelve a pedir una vez.
  *
- * Con `keepCastPosition`, al inicio de la ventana también se salta: es una carga
+ * Aun así, al inicio de la ventana también se salta: es una carga
  * que aún no había llegado al directo, no un sitio elegido por el usuario.
  */
 
@@ -46,9 +46,17 @@ export class CastDvrStart {
 		this.kept = false;
 	}
 
-	/** La tele sigue donde estaba: nada de saltos iniciales. */
-	get keepsPosition(): boolean {
-		return this.kept;
+	/** Nada de saltos iniciales: la tele sigue donde estaba, o aún no se sabe. */
+	holdsPosition(keepRequested?: boolean): boolean {
+		return this.kept || (!this.started && !!keepRequested);
+	}
+
+	/**
+	 * Al unirse, el primer progreso puede traer la duración y un 0 que aún no es
+	 * la posición de la tele: con él no se decide nada.
+	 */
+	waitsForPosition({ currentTime }: CastDvrProgress, keepRequested?: boolean): boolean {
+		return !this.started && !!keepRequested && !currentTime;
 	}
 
 	/**

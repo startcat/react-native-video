@@ -659,6 +659,8 @@ export interface CastFlavourProps extends ICommonPlayerProps, ICommonFlavourProp
 
 	// Custom data for Cast receiver
 	customDataForCast?: Record<string, unknown>;
+	/** PLAYER-600: directo con DVR que sonaba en la tele al perder la conexión. */
+	castRejoinUri?: { current: string | null };
 
 	// Custom Components
 	components?: IPlayerCustomVideoComponents;

@@ -20,6 +20,7 @@ function setup({ keepRequested = false } = {}) {
 	) => {
 		time += after;
 		const tuple = { currentTime, seekableDuration: end };
+		if (start.waitsForPosition(tuple, keepRequested)) return;
 		if (start.shouldKeep(tuple, keepRequested)) manager.cancelDeferredGoToLive();
 		await manager.updatePlayerData({
 			currentTime,
@@ -92,14 +93,32 @@ describe("castDvrStart (PLAYER-600)", () => {
 		await progress(END - 7_200);
 		await progress(END - 7_199);
 		expect(onSeekRequest).not.toHaveBeenCalled();
-		expect(start.keepsPosition).toBe(true);
+		expect(start.holdsPosition()).toBe(true);
 		expect(manager.isLiveEdgePosition).toBe(false);
+	});
+
+	it("al unirse, un 0 que aún no es la posición no decide nada", async () => {
+		const { onSeekRequest, start, progress } = setup({ keepRequested: true });
+		expect(start.holdsPosition(true)).toBe(true);
+		await progress(0);
+		await progress(END - 41);
+		expect(onSeekRequest).not.toHaveBeenCalled();
+		expect(start.holdsPosition()).toBe(true);
+	});
+
+	it("una carga nueva después de unirse empieza en directo", async () => {
+		const { manager, onSeekRequest, start, progress } = setup({ keepRequested: true });
+		await progress(END - 7_200);
+		manager.reset();
+		start.reset();
+		await progress(1);
+		expect(onSeekRequest).toHaveBeenCalledTimes(1);
 	});
 
 	it("al unirse a una carga a medias, al inicio de la ventana, va al directo", async () => {
 		const { onSeekRequest, start, progress } = setup({ keepRequested: true });
 		await progress(WINDOW_START_SECONDS);
-		expect(start.keepsPosition).toBe(false);
+		expect(start.holdsPosition(true)).toBe(false);
 		expect(onSeekRequest).toHaveBeenCalledTimes(1);
 	});
 

@@ -173,6 +173,12 @@ export function CastFlavour(props: CastFlavourProps): React.ReactElement {
 	const castDvrStartRef = useRef<CastDvrStart>(new CastDvrStart());
 	const keepCastPositionRef = useRef<boolean | undefined>(undefined);
 	keepCastPositionRef.current = props.playerProgress?.keepCastPosition;
+	// PLAYER-600: directo con DVR que sonaba al perder la conexión. Lo guarda el
+	// Player, que pasado un rato sin conexión desmonta este flavour.
+	const ownRejoinUriRef = useRef<string | null>(null);
+	const rejoinUriRef = props.castRejoinUri ?? ownRejoinUriRef;
+	// Si la carga confirmada debe conservar la posición de la tele.
+	const keepPositionRef = useRef<boolean>(false);
 
 	// Control para evitar mezcla de sources
 	const currentSourceType = useRef<"tudum" | "content" | null>(null);
@@ -401,6 +407,12 @@ export function CastFlavour(props: CastFlavourProps): React.ReactElement {
 		},
 		onDisconnect: () => {
 			currentLogger.current?.info("Cast Monitor onDisconnect");
+			// PLAYER-600: al volver, la tele seguirá donde la haya dejado el usuario.
+			if (sourceRef.current?.isDVR && ownContentReadyRef.current) {
+				rejoinUriRef.current = ownLoadUrlRef.current;
+			}
+			ownContentReadyRef.current = false;
+			castDvrStartRef.current.reset();
 			setIsContentLoaded(false);
 			setIsLoadingContent(false);
 			setHasTriedLoading(false);
@@ -1238,6 +1250,13 @@ export function CastFlavour(props: CastFlavourProps): React.ReactElement {
 		}, 100);
 	}, [loadContentSource]);
 
+	// PLAYER-600: la tele ya tiene nuestro contenido, por una carga o por unirse.
+	const markOwnContentReady = (uri: string) => {
+		keepPositionRef.current = !!keepCastPositionRef.current || rejoinUriRef.current === uri;
+		rejoinUriRef.current = null;
+		ownContentReadyRef.current = true;
+	};
+
 	// LOAD CONTENT WITH CAST MANAGER
 	const loadContentWithCastManager = useCallback(
 		async (data: onSourceChangedProps) => {
@@ -1274,7 +1293,7 @@ export function CastFlavour(props: CastFlavourProps): React.ReactElement {
 					ownLoadUrlRef.current = castSource.uri;
 					// PLAYER-600: y su progreso vale; si no, la barra no se mueve.
 					localLoadedUrlRef.current = castSource.uri;
-					ownContentReadyRef.current = true;
+					markOwnContentReady(castSource.uri);
 					awaitingOwnLoadRef.current = false;
 					setIsLoadingContent(false);
 					isChangingSource.current = false;
@@ -1319,6 +1338,9 @@ export function CastFlavour(props: CastFlavourProps): React.ReactElement {
 					ownLoadUrlRef.current = castSource.uri;
 					awaitingOwnLoadRef.current = castMedia.url !== castSource.uri;
 					ownContentReadyRef.current = false;
+					// PLAYER-600: un salto del usuario en la carga anterior no cuenta.
+					castDvrStartRef.current.reset();
+					lastUserSeekAtRef.current = 0;
 					// Resetear el flag de contenido remoto ya que estamos cargando contenido local
 					// PLAYER-599: y volver a los metadatos de las props, que el
 					// estado viejo de la tele pudo cambiar.
@@ -1361,7 +1383,7 @@ export function CastFlavour(props: CastFlavourProps): React.ReactElement {
 					}
 					// Si entretanto se ha cargado otra cosa, esta confirmación no vale.
 					if (ownLoadUrlRef.current === castSource.uri) {
-						ownContentReadyRef.current = true;
+						markOwnContentReady(castSource.uri);
 					}
 				} catch (error: any) {
 					setIsLoadingContent(false);
@@ -1793,7 +1815,10 @@ export function CastFlavour(props: CastFlavourProps): React.ReactElement {
 						// No pending callback needed: when the ad ends, isPlayingAd
 						// becomes false and checkInitialSeek can be called on next content load.
 						// cancelDeferredGoToLive above already prevents the fatal seek.
-					} else if (!castDvrStartRef.current.keepsPosition) {
+					} else if (
+						isLiveProgramRestricted ||
+						!castDvrStartRef.current.holdsPosition(keepPositionRef.current)
+					) {
 						dvrProgressManagerRef.current?.checkInitialSeek(
 							"cast",
 							isLiveProgramRestricted
@@ -1982,7 +2007,8 @@ export function CastFlavour(props: CastFlavourProps): React.ReactElement {
 
 				// PLAYER-600: al unirse a lo que ya suena, sin el salto al
 				// directo que deja armado reset().
-				if (castDvrStartRef.current.shouldKeep(e, keepCastPositionRef.current)) {
+				if (castDvrStartRef.current.waitsForPosition(e, keepPositionRef.current)) return;
+				if (castDvrStartRef.current.shouldKeep(e, keepPositionRef.current)) {
 					currentLogger.current?.info(
 						"Joining live DVR on Cast: keeping the receiver position"
 					);
