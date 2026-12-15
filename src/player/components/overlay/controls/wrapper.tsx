@@ -136,6 +136,7 @@ const ControlsBase = (props: ControlsProps): React.ReactElement => {
 						playerTimeMarkers={commonProps.playerTimeMarkers}
 						playerProgress={commonProps.playerProgress}
 						components={commonProps.components}
+						canGoNext={!!commonProps.events?.onNext}
 						onPress={handlePress}
 					/>
 				</View>

@@ -10,6 +10,7 @@ import {
 	type ITimeMarkers,
 	type TimeMarksProps,
 } from "../../../../types";
+import { skipCreditsAction } from "./skipCreditsPolicy";
 
 const ANIMATION_SPEED = 150;
 
@@ -72,7 +73,7 @@ const TimeMarkItem = React.memo<TimeMarkItemProps>(
 				<TimeMarkButton
 					id={CONTROL_ACTION.NEXT}
 					title="Saltar créditos"
-					onPress={safeOnPress}
+					onPress={onPressSkipCredits}
 				/>
 			);
 		}
@@ -103,6 +104,7 @@ const TimeMarksComponent = ({
 	playerProgress,
 	playerTimeMarkers,
 	components,
+	canGoNext = true,
 	onPress: propOnPress,
 	style,
 }: TimeMarksProps): React.ReactElement => {
@@ -144,8 +146,13 @@ const TimeMarksComponent = ({
 	}, [safeTimeMarkers, safeOnPress]);
 
 	const onPressSkipCreditsExternalComponent = useCallback(() => {
-		safeOnPress(CONTROL_ACTION.NEXT);
-	}, [safeOnPress]);
+		const { id, value } = skipCreditsAction(
+			safeTimeMarkers.find((item: ITimeMarkers) => item.type === TIME_MARK_TYPE.CREDITS),
+			duration,
+			canGoNext
+		);
+		safeOnPress(id, value);
+	}, [safeTimeMarkers, duration, canGoNext, safeOnPress]);
 
 	const onPressSkipEpisodeExternalComponent = useCallback(() => {
 		safeOnPress(CONTROL_ACTION.NEXT);
