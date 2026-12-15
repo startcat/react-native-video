@@ -1602,6 +1602,13 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
         #endif
     }
 
+    /// PLAYER-606: los reproductores de IMA siguen vivos tras el corte y, si la tele se conecta
+    /// después, le quitan el AirPlay al contenido.
+    func keepAdPlayersOnDevice() {
+        guard _skipAdsOnExternalPlayback else { return }
+        RCTAdPlayers.keepOnDevice(under: layer, contentPlayer: _player)
+    }
+
     #if RNUSE_GOOGLE_IMA
         func getContentPlayhead() -> IMAAVPlayerContentPlayhead? {
             return _contentPlayhead

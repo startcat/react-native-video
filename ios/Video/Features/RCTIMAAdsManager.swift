@@ -194,6 +194,11 @@
                 return
             }
             
+            // IMA crea sus reproductores entre la carga y el arranque; al acabar, los deja vivos.
+            if [.LOADED, .STARTED, .COMPLETE].contains(event.type) {
+                _video.keepAdPlayersOnDevice()
+            }
+
             // Mute ad if the main player is muted
             if _video.isMuted() {
                 adsManager.volume = 0
