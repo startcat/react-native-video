@@ -78,6 +78,7 @@ import {
 	type VodDurationOrigin,
 } from "./vodDurationPolicy";
 import { opensAdBreak } from "./adBreakPolicy";
+import { resolveVideoQuality } from "./videoQualityPolicy";
 import { scheduleProgressStateUpdate, updateProgressState } from "./progressStatePolicy";
 import { shouldArmInitialGoToLive, shouldCancelInitialGoToLiveOnLoad } from "./dvrStartPolicy";
 
@@ -135,7 +136,7 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 	const [buffering, setBuffering] = useState<boolean>(false);
 	const [menuData, setMenuData] = useState<Array<IPlayerMenuData>>();
 	const menuDataRef = useRef<Array<IPlayerMenuData> | undefined>(undefined);
-	const [speedRate, setSpeedRate] = useState<number>(1);
+	const [speedRate, setSpeedRate] = useState<number>(props.initialState?.speedRate ?? 1);
 	const [selectedAudioTrack, setSelectedAudioTrack] = useState<SelectedTrack>();
 	const [selectedTextTrack, setSelectedTextTrack] = useState<SelectedTrack>();
 	const [selectedVideoTrack, setSelectedVideoTrack] = useState<SelectedVideoTrack>({
@@ -155,6 +156,7 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 
 	const refVideoPlayer = useRef<VideoRef>(null);
 	const videoQualityIndex = useRef<number>(-1);
+	const initialVideoIndexAppliedRef = useRef<boolean>(false);
 	// Segundos bufferizados (playableDuration de RNV) para exponerlos en sliderValues.buffered.
 	// Se actualiza en handleOnProgress (VOD) y se lee en handleOnProgressUpdate.
 	const playableDurationRef = useRef<number>(0);
@@ -1088,6 +1090,19 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 		isContentLoadedRef.current = isContentLoaded;
 	}, [isContentLoaded]);
 
+	// PLAYER-603: calidad de inicio, una vez y con el contenido cargado (antes no se sabe si
+	// es HLS ni hay pistas).
+	useEffect(() => {
+		const initialVideoIndex = props.initialState?.videoIndex;
+		if (!isContentLoaded || initialVideoIndexAppliedRef.current) {
+			return;
+		}
+		initialVideoIndexAppliedRef.current = true;
+		if (typeof initialVideoIndex === "number" && initialVideoIndex !== -1) {
+			applyVideoQuality(initialVideoIndex);
+		}
+	}, [isContentLoaded]);
+
 	useEffect(() => {
 		menuDataRef.current = menuData;
 	}, [menuData]);
@@ -1147,6 +1162,16 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 			if (Platform.OS === "android") {
 				SystemNavigationBar.fullScreen(true);
 			}
+		}
+	};
+
+	const applyVideoQuality = (index: number) => {
+		const quality = resolveVideoQuality(index, !!sourceRef.current?.isHLS);
+		videoQualityIndex.current = quality.index;
+		if (quality.selectedVideoTrack) {
+			setSelectedVideoTrack(quality.selectedVideoTrack);
+		} else {
+			setMaxBitRate(quality.maxBitRate ?? 0);
 		}
 	};
 
@@ -1303,39 +1328,9 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 			analyticsEvents.on("onStop", { reason: "navigation" });
 		}
 
-		if (
-			sourceRef.current?.isHLS &&
-			id === CONTROL_ACTION.VIDEO_INDEX &&
-			typeof value === "number"
-		) {
-			// Cambio de calidad con HLS
-			if (value === -1) {
-				videoQualityIndex.current = -1;
-				setMaxBitRate(0);
-			} else {
-				videoQualityIndex.current = value;
-				setMaxBitRate(value);
-			}
-		}
-
-		if (
-			!sourceRef.current?.isHLS &&
-			id === CONTROL_ACTION.VIDEO_INDEX &&
-			typeof value === "number"
-		) {
-			// Cambio de calidad sin HLS
-			if (value === -1) {
-				videoQualityIndex.current = -1;
-				setSelectedVideoTrack({
-					type: SelectedVideoTrackType.AUTO,
-				});
-			} else {
-				videoQualityIndex.current = value;
-				setSelectedVideoTrack({
-					type: SelectedVideoTrackType.INDEX,
-					value: value,
-				});
-			}
+		// Cambio de calidad
+		if (id === CONTROL_ACTION.VIDEO_INDEX && typeof value === "number") {
+			applyVideoQuality(value);
 		}
 
 		if (id === CONTROL_ACTION.LIVE_START_PROGRAM && sourceRef.current?.isDVR) {
