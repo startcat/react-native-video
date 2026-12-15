@@ -306,11 +306,11 @@ const OverlayBase = (props: OverlayProps): React.ReactElement => {
 						playerProgress={props.playerProgress}
 						playerTimeMarkers={props.playerTimeMarkers}
 						components={props.components}
+						canGoNext={!!props.events?.onNext}
 						onPress={onPress}
 					/>
 				</View>
 			)}
-
 		</Pressable>
 	);
 };
