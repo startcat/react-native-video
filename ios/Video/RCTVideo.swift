@@ -92,12 +92,16 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
         }
     }
 
+    // PLAYER-605: arranque del vídeo en la tele con AirPlay
+    private var _externalStart = RCTExternalStart()
+
     /* IMA Ads */
     private var _adTagUrl: String?
     private var _adLanguage: String?
     // PLAYER-584: tiempos de IMA en ms; 0 = el de IMA
     private var _adVastLoadTimeoutMs: Double = 0
     private var _adMediaLoadTimeoutMs: Double = 0
+    private var _skipAdsOnExternalPlayback = false
     #if RNUSE_GOOGLE_IMA
         private var _imaAdsManager: RCTIMAAdsManager!
         /* Playhead used by the SDK to track content video progress and insert mid-rolls. */
@@ -380,6 +384,10 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
 
     @objc
     func audioRouteChanged(notification: NSNotification!) {
+        // La tele que se conecta tras un anuncio, o con uno ya cargado. Esta notificación puede
+        // llegar fuera del hilo principal.
+        DispatchQueue.main.async { [weak self] in self?.keepAdPlayersOnDevice() }
+
         if let userInfo = notification.userInfo {
             let reason: AVAudioSession.RouteChangeReason! = userInfo[AVAudioSessionRouteChangeReasonKey] as? AVAudioSession.RouteChangeReason
             //            let previousRoute:NSNumber! = userInfo[AVAudioSessionRouteChangePreviousRouteKey] as? NSNumber
@@ -691,6 +699,7 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
     @objc
     func setSrc(_ source: NSDictionary!) {
         _contentReachedEnd = false
+        _externalStart.reset()
         // PLAYER-587: a new source does not inherit the ad state of the old one (changing the
         // source in the middle of an ad left _adPlaying set and the new source did not start).
         _adPlaying = false
@@ -1578,6 +1587,32 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
         _adMediaLoadTimeoutMs = adMediaLoadTimeoutMs
     }
 
+    @objc
+    func setSkipAdsOnExternalPlayback(_ skipAdsOnExternalPlayback: Bool) {
+        _skipAdsOnExternalPlayback = skipAdsOnExternalPlayback
+    }
+
+    /// PLAYER-606: con AirPlay, el reproductor de anuncios de IMA cierra la conexión con la tele al
+    /// acabar y el contenido sigue en el dispositivo. La ruta cuenta aunque AVPlayer aún no haya
+    /// activado la reproducción externa (tarda unas décimas tras poner la fuente). Un corte que ya
+    /// se está viendo acaba: sus anuncios siguientes no se descartan.
+    func shouldSkipAdBreak() -> Bool {
+        guard _skipAdsOnExternalPlayback, !_adPlaying else { return false }
+        #if os(visionOS)
+            return false
+        #else
+            return _player?.isExternalPlaybackActive == true
+                || AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .airPlay }
+        #endif
+    }
+
+    /// PLAYER-606: los reproductores de IMA siguen vivos tras el corte y, si la tele se conecta
+    /// después, le quitan el AirPlay al contenido.
+    func keepAdPlayersOnDevice() {
+        guard _skipAdsOnExternalPlayback else { return }
+        RCTAdPlayers.keepOnDevice(under: layer, contentPlayer: _player)
+    }
+
     #if RNUSE_GOOGLE_IMA
         func getContentPlayhead() -> IMAAVPlayerContentPlayhead? {
             return _contentPlayhead
@@ -1916,8 +1951,22 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
 
     // MARK: - RCTPlayerObserverHandler
 
-    func handleTimeUpdate(time _: CMTime) {
+    func handleTimeUpdate(time: CMTime) {
+        notifyExternalStartIfNeeded(time: time)
         sendProgressUpdate()
+    }
+
+    /// PLAYER-605: con AirPlay ya conectado, el fin de la carga es que el vídeo avance en la tele. El
+    /// didSet de `_isBuffering` avisa a JS aunque el valor no cambie.
+    private func notifyExternalStartIfNeeded(time: CMTime) {
+        #if !os(visionOS)
+            guard let _player, _externalStart.advanced(
+                to: CMTimeGetSeconds(time),
+                isPlaying: _player.timeControlStatus == .playing,
+                isExternalPlaybackActive: _player.isExternalPlaybackActive
+            ) else { return }
+            _isBuffering = false
+        #endif
     }
 
     func handleReadyForDisplay(changeObject _: Any, change _: NSKeyValueObservedChange<Bool>) {

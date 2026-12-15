@@ -14,6 +14,8 @@
         private var adsManagerStarted: Bool = false
         /* Reference to the ad display container to clean up views after ads */
         private var adDisplayContainer: IMAAdDisplayContainer?
+        /* PLAYER-606: a break was discarded after IMA had asked to pause the content for it */
+        private var skippingAdBreak = false
 
         init(video: RCTVideo!, pipEnabled: @escaping () -> Bool) {
             _video = video
@@ -186,7 +188,17 @@
             
             let type = convertEventToString(event: event.type)
             print("[RCTIMAAdsManager] didReceive event: \(type) (raw: \(event.type.rawValue))")
+
+            if event.type == IMAAdEventType.LOADED && _video.shouldSkipAdBreak() {
+                discardLoadedAdBreak(adsManager, timeOffset: event.ad?.adPodInfo.timeOffset)
+                return
+            }
             
+            // IMA crea sus reproductores entre la carga y el arranque; al acabar, los deja vivos.
+            if [.LOADED, .STARTED, .COMPLETE].contains(event.type) {
+                _video.keepAdPlayersOnDevice()
+            }
+
             // Mute ad if the main player is muted
             if _video.isMuted() {
                 adsManager.volume = 0
@@ -265,6 +277,7 @@
             guard let _video else { return }
 
             emitAdError(error)
+            _video.keepAdPlayersOnDevice()
 
             // Restore track criteria in case ContentPause was called before the error
             // (if not, restoreTrackCriteriaAfterAd is a no-op since _saved* are nil)
@@ -279,7 +292,27 @@
             }
         }
 
-        func adsManagerDidRequestContentPause(_: IMAAdsManager) {
+        /// PLAYER-606: descarta el corte que IMA acaba de cargar. No se avisa a JS de su carga, y el
+        /// contenido que esperaba al pre-roll arranca.
+        private func discardLoadedAdBreak(_ adsManager: IMAAdsManager, timeOffset: TimeInterval?) {
+            adsManager.discardAdBreak()
+            // Un VMAP necesita start() para que salgan los cortes siguientes si se deja AirPlay.
+            // Un VAST suelto solo tiene este anuncio, y start() lo pondría.
+            if !_pipEnabled() && !adsManagerStarted && !adsManager.adCuePoints.isEmpty {
+                adsManagerStarted = true
+                adsManager.start()
+            }
+            _video?.handleAdStartEvent(.adLoaded(timeOffset: timeOffset, willStart: false))
+        }
+
+        func adsManagerDidRequestContentPause(_ adsManager: IMAAdsManager) {
+            // PLAYER-606: AirPlay conectado entre la carga del corte y su hora. El contenido no se llega
+            // a parar e IMA responde con la reanudación. Un VAST suelto empieza nada más cargar.
+            skippingAdBreak = !adsManager.adCuePoints.isEmpty && _video?.shouldSkipAdBreak() == true
+            if skippingAdBreak {
+                adsManager.discardAdBreak()
+                return
+            }
             // PLAYER-591: the pre-roll ends the wait; the content stays paused for it.
             _video?.handleAdStartEvent(.contentPauseRequested)
             // Emit CONTENT_PAUSE_REQUESTED BEFORE pausing the content: in client-side IMA
@@ -305,6 +338,12 @@
         func adsManagerDidRequestContentResume(_: IMAAdsManager) {
             // Resume the content since the SDK is done playing ads (at least for now).
             print("[RCTIMAAdsManager] adsManagerDidRequestContentResume called")
+            _video?.keepAdPlayersOnDevice()
+            if skippingAdBreak {
+                skippingAdBreak = false
+                _video?.handleAdStartEvent(.contentResumeRequested)
+                return
+            }
             _video?.setAdPlaying(false)
             // Restore content track criteria so the content AVPlayerItem gets correct tracks.
             _video?.restoreTrackCriteriaAfterAd()

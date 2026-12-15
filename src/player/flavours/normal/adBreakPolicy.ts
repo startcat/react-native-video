@@ -15,3 +15,18 @@ const AD_BREAK_OPENING_EVENTS = new Set(["CONTENT_PAUSE_REQUESTED", "AD_BREAK_ST
 export function opensAdBreak(event: string | null | undefined): boolean {
 	return typeof event === "string" && AD_BREAK_OPENING_EVENTS.has(event);
 }
+
+/**
+ * Con AirPlay, el póster tapa el vídeo porque la imagen está en la tele. Con
+ * `skipOnExternalPlayback` los reproductores de IMA no salen del dispositivo: si la tele se
+ * conecta durante un anuncio, el anuncio sigue aquí y el póster no puede taparlo (PLAYER-606).
+ */
+export function showsExternalPoster(state: {
+	isExternalPlaybackActive: boolean;
+	isPlayingAd: boolean;
+	skipAdsOnExternalPlayback?: boolean;
+}): boolean {
+	return (
+		state.isExternalPlaybackActive && !(state.isPlayingAd && !!state.skipAdsOnExternalPlayback)
+	);
+}

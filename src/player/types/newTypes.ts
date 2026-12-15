@@ -167,6 +167,18 @@ export interface IPlayerAds {
 	 */
 	mediaLoadTimeoutMs?: number;
 
+	/**
+	 * iOS only. Discards every IMA ad break (pre, mid and post-roll) while the
+	 * output route is AirPlay, and the content keeps playing on the TV. IMA
+	 * plays ads in its own player: when the ad ends, the Apple TV closes the
+	 * connection and the content goes back to the device (PLAYER-606).
+	 *
+	 * It is checked for each break, so connecting or leaving AirPlay halfway
+	 * applies to the following ones. A discarded break emits no ad events.
+	 * An AirPlay speaker also counts. Default: false.
+	 */
+	skipOnExternalPlayback?: boolean;
+
 	// Cast skip-ad — populated by the cast flavour, ignored by the normal flavour.
 	/** True while a Chromecast ad break is playing on the receiver. */
 	isPlayingAd?: boolean;
