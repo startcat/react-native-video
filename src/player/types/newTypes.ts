@@ -44,6 +44,13 @@ export interface IPlayerInitialState {
 	isPaused?: boolean;
 	isMuted?: boolean;
 	volume?: number;
+	/** Velocidad con la que empieza el vídeo (PLAYER-603); sin ella, 1. */
+	speedRate?: number;
+	/**
+	 * Calidad con la que empieza el vídeo: el `index` de la opción del menú (PLAYER-603).
+	 * Se aplica al cargar el contenido; sin ella, o con -1, la automática.
+	 */
+	videoIndex?: number;
 }
 export interface IPlayerProgress {
 	currentTime?: number;
