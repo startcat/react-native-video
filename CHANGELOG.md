@@ -1,5 +1,18 @@
 
 
+## [8.5.14](https://github.com/startcat/react-native-video/compare/v8.5.13...v8.5.14) (2026-12-15)
+
+
+### Bug Fixes
+
+* **player:** saltar créditos con los controles a la vista también respeta onNext (PLAYER-604) ([18bb1ba](https://github.com/startcat/react-native-video/commit/18bb1ba415e371cb93827a9f4f3e6c773e5b9b3b))
+* **player:** saltar créditos lleva a su final si la app no pasa onNext (PLAYER-604) ([dc3e807](https://github.com/startcat/react-native-video/commit/dc3e807d5512015b4104af3c5a96e399fe3f5c5b))
+
+
+### Features
+
+* **player:** velocidad y calidad iniciales en initialState (PLAYER-603) ([0b4da3e](https://github.com/startcat/react-native-video/commit/0b4da3eec6030699921b8f3377ccd72543f3d0e7))
+
 ## [8.5.13](https://github.com/startcat/react-native-video/compare/v8.5.12...v8.5.13) (2026-12-15)
 
 
