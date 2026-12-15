@@ -1,5 +1,12 @@
 
 
+## [8.5.13](https://github.com/startcat/react-native-video/compare/v8.5.12...v8.5.13) (2026-12-15)
+
+
+### Features
+
+* **cast:** un directo se puede enviar a la tele sin su anuncio de entrada ([8f38ce3](https://github.com/startcat/react-native-video/commit/8f38ce3b23df58d8e637563f4e493e9b651dcf33))
+
 ## [8.5.12](https://github.com/startcat/react-native-video/compare/v8.5.11...v8.5.12) (2026-12-15)
 
 
