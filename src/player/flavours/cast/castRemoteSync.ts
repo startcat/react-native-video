@@ -35,3 +35,25 @@ export function decideCastRemoteSync({
 	if (localLoadedUrl && castUrl !== localLoadedUrl) return "remote-change";
 	return "ignore";
 }
+
+/**
+ * Si el progreso que informa el receptor es del contenido de este player
+ * (PLAYER-600).
+ *
+ * Hasta que nuestra carga se confirma, la posición y la duración son las del
+ * contenido anterior, aunque la URL ya sea la nuestra (iOS) o no venga. Si
+ * llegan al gestor de DVR, gastan ahí el salto inicial al directo: mueven el
+ * contenido que aún suena y el nuevo se queda al inicio de la ventana.
+ */
+export function isOwnCastProgress({
+	castUrl,
+	localLoadedUrl,
+	ready,
+}: {
+	castUrl?: string | null;
+	localLoadedUrl?: string | null;
+	/** Nuestra carga está confirmada, o nos hemos unido a lo que ya sonaba. */
+	ready: boolean;
+}): boolean {
+	return ready && (!castUrl || castUrl === localLoadedUrl);
+}

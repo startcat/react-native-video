@@ -54,6 +54,13 @@ export interface IPlayerProgress {
 	isPaused?: boolean;
 	isLive?: boolean;
 	isDVR?: boolean;
+	/**
+	 * Cast, live with DVR: the player joins what the receiver is already playing
+	 * (reopening it, or a connection that comes back), so it stays where the user
+	 * left it instead of seeking to the live edge. Ignored at the very start of
+	 * the window, where a fresh load begins. Default: seek to the live edge.
+	 */
+	keepCastPosition?: boolean;
 	isMuted?: boolean;
 	volume?: number;
 	hasNext?: boolean;
