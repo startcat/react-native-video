@@ -55,6 +55,7 @@ import {
 import { isNaturalCastEnd } from "./castEndPolicy";
 import { CastDvrStart } from "./castDvrStart";
 import { decideCastRemoteSync, isOwnCastProgress } from "./castRemoteSync";
+import { resolveCastStart } from "./castStart";
 
 import { handleErrorException, PlayerError, toPlayerError } from "../../core/errors";
 import {
@@ -173,6 +174,9 @@ export function CastFlavour(props: CastFlavourProps): React.ReactElement {
 	const castDvrStartRef = useRef<CastDvrStart>(new CastDvrStart());
 	const keepCastPositionRef = useRef<boolean | undefined>(undefined);
 	keepCastPositionRef.current = props.playerProgress?.keepCastPosition;
+	// PLAYER-602: un directo sin su anuncio de entrada; se lee al mandar la carga.
+	const castSkipLiveEntryAdRef = useRef<boolean | undefined>(undefined);
+	castSkipLiveEntryAdRef.current = props.playerProgress?.castSkipLiveEntryAd;
 	// PLAYER-600: directo con DVR que sonaba al perder la conexión. Lo guarda el
 	// Player, que pasado un rato sin conexión desmonta este flavour.
 	const ownRejoinUriRef = useRef<string | null>(null);
@@ -1319,19 +1323,14 @@ export function CastFlavour(props: CastFlavourProps): React.ReactElement {
 						);
 					}
 
-					// Calcular startingPoint según el tipo de contenido
-					let startingPoint: number;
-
-					if (sourceRef.current?.isLive) {
-						// Para Live/DVR: usar 0 para que Cast empiece en el live edge
-						// Cast maneja automáticamente el posicionamiento en el live edge cuando startTime es 0
-						startingPoint = 0;
-					} else {
-						// Para VOD: usar startPosition del source (viene en milisegundos, convertir a segundos)
-						startingPoint = data.source.startPosition
-							? data.source.startPosition / 1000
-							: 0;
-					}
+					// Un directo va a 0 (la tele elige dónde empezar) salvo que la
+					// app pida saltarse el anuncio de entrada (PLAYER-602).
+					const { startPosition: startingPoint, isDVR: castIsDVR } = resolveCastStart({
+						isLive: sourceRef.current?.isLive,
+						isDVR: sourceRef.current?.isDVR,
+						sourceStartMs: data.source.startPosition,
+						skipLiveEntryAd: castSkipLiveEntryAdRef.current,
+					});
 
 					currentLogger.current?.debug(
 						`loadContentWithCastManager - startingPoint: ${startingPoint}s, isLive: ${sourceRef.current?.isLive}, isDVR: ${sourceRef.current?.isDVR}, sourceStartPosition: ${data.source.startPosition}ms`
@@ -1380,7 +1379,7 @@ export function CastFlavour(props: CastFlavourProps): React.ReactElement {
 							adTagUrl: toCastAdTagUrl(props.playerAds?.adTagUrl),
 							hasNext: !!props.events?.onNext,
 							isLive: !!props.playerProgress?.isLive,
-							isDVR: sourceRef.current?.isDVR,
+							isDVR: castIsDVR,
 							startPosition: startingPoint,
 							mediaType: "video",
 						},
