@@ -77,7 +77,7 @@ import {
 	shouldReplaceVodDurationOnLoad,
 	type VodDurationOrigin,
 } from "./vodDurationPolicy";
-import { opensAdBreak } from "./adBreakPolicy";
+import { opensAdBreak, showsExternalPoster } from "./adBreakPolicy";
 import { resolveVideoQuality } from "./videoQualityPolicy";
 import { scheduleProgressStateUpdate, updateProgressState } from "./progressStatePolicy";
 import { shouldArmInitialGoToLive, shouldCancelInitialGoToLiveOnLoad } from "./dvrStartPolicy";
@@ -2720,7 +2720,11 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 				</View>
 			) : null}
 
-			{isExternalPlaybackActive ? (
+			{showsExternalPoster({
+				isExternalPlaybackActive,
+				isPlayingAd,
+				skipAdsOnExternalPlayback: props.playerAds?.skipOnExternalPlayback,
+			}) ? (
 				<Suspense fallback={props.components?.loader}>
 					<BackgroundPoster poster={props.playerMetadata?.poster} />
 				</Suspense>

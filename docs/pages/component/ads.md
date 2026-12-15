@@ -51,7 +51,7 @@ On Android they are read when the ads loader is created, which happens together 
 
 ### AirPlay (iOS)
 
-IMA plays ads in its own player. When an ad ends with the content on an Apple TV, the Apple TV closes the connection and the content goes back to the device. With `skipAdsOnExternalPlayback`, every ad break is discarded while the output route is AirPlay and the content stays on the TV. It is checked for each break, a discarded break emits no ad events, and an AirPlay speaker also counts. It is off by default and does nothing on Android. The ad players also stay on the device for good, so an Apple TV connected after an ad keeps playing the content.
+IMA plays ads in its own player. When an ad ends with the content on an Apple TV, the Apple TV closes the connection and the content goes back to the device. With `skipAdsOnExternalPlayback`, every ad break is discarded while the output route is AirPlay and the content stays on the TV. It is checked for each break, a discarded break emits no ad events, and an AirPlay speaker also counts. It is off by default and does nothing on Android. An ad that is already playing when the Apple TV connects ends on the device, and then the content goes on on the TV.
 
 ### With the `Player` component
 

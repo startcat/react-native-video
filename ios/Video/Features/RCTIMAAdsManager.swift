@@ -277,6 +277,7 @@
             guard let _video else { return }
 
             emitAdError(error)
+            _video.keepAdPlayersOnDevice()
 
             // Restore track criteria in case ContentPause was called before the error
             // (if not, restoreTrackCriteriaAfterAd is a no-op since _saved* are nil)
@@ -337,6 +338,7 @@
         func adsManagerDidRequestContentResume(_: IMAAdsManager) {
             // Resume the content since the SDK is done playing ads (at least for now).
             print("[RCTIMAAdsManager] adsManagerDidRequestContentResume called")
+            _video?.keepAdPlayersOnDevice()
             if skippingAdBreak {
                 skippingAdBreak = false
                 _video?.handleAdStartEvent(.contentResumeRequested)

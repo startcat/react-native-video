@@ -1,4 +1,4 @@
-import { opensAdBreak } from "../adBreakPolicy";
+import { opensAdBreak, showsExternalPoster } from "../adBreakPolicy";
 
 /**
  * Inicio de un corte de IMA en el flavour normal — PLAYER-592.
@@ -30,5 +30,24 @@ describe("adBreakPolicy — opensAdBreak", () => {
 		]) {
 			expect(opensAdBreak(event)).toBe(false);
 		}
+	});
+});
+
+describe("póster con el vídeo en la tele (PLAYER-606)", () => {
+	const onTv = { isExternalPlaybackActive: true, isPlayingAd: false };
+
+	it("tapa el vídeo mientras el contenido está en la tele", () => {
+		expect(showsExternalPoster(onTv)).toBe(true);
+		expect(showsExternalPoster({ ...onTv, skipAdsOnExternalPlayback: true })).toBe(true);
+		expect(showsExternalPoster({ ...onTv, isExternalPlaybackActive: false })).toBe(false);
+	});
+
+	it("no tapa el anuncio que se queda en el dispositivo", () => {
+		const ad = { ...onTv, isPlayingAd: true };
+		expect(showsExternalPoster({ ...ad, skipAdsOnExternalPlayback: true })).toBe(false);
+	});
+
+	it("sin la opción, el anuncio va a la tele y el póster sigue", () => {
+		expect(showsExternalPoster({ ...onTv, isPlayingAd: true })).toBe(true);
 	});
 });

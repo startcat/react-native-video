@@ -384,6 +384,10 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
 
     @objc
     func audioRouteChanged(notification: NSNotification!) {
+        // La tele que se conecta tras un anuncio, o con uno ya cargado. Esta notificación puede
+        // llegar fuera del hilo principal.
+        DispatchQueue.main.async { [weak self] in self?.keepAdPlayersOnDevice() }
+
         if let userInfo = notification.userInfo {
             let reason: AVAudioSession.RouteChangeReason! = userInfo[AVAudioSessionRouteChangeReasonKey] as? AVAudioSession.RouteChangeReason
             //            let previousRoute:NSNumber! = userInfo[AVAudioSessionRouteChangePreviousRouteKey] as? NSNumber
