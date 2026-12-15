@@ -286,13 +286,13 @@
             }
         }
 
-        /// PLAYER-606: descarta el corte que IMA acaba de cargar. JS no se entera de él, y el contenido
-        /// que esperaba al pre-roll arranca.
+        /// PLAYER-606: descarta el corte que IMA acaba de cargar. No se avisa a JS de su carga, y el
+        /// contenido que esperaba al pre-roll arranca.
         private func discardLoadedAdBreak(_ adsManager: IMAAdsManager, timeOffset: TimeInterval?) {
             adsManager.discardAdBreak()
             // Un VMAP necesita start() para que salgan los cortes siguientes si se deja AirPlay.
             // Un VAST suelto solo tiene este anuncio, y start() lo pondría.
-            if !adsManagerStarted && !adsManager.adCuePoints.isEmpty {
+            if !_pipEnabled() && !adsManagerStarted && !adsManager.adCuePoints.isEmpty {
                 adsManagerStarted = true
                 adsManager.start()
             }
@@ -300,8 +300,9 @@
         }
 
         func adsManagerDidRequestContentPause(_ adsManager: IMAAdsManager) {
-            // PLAYER-606: el contenido no se llega a parar. IMA responde con la reanudación.
-            skippingAdBreak = _video?.shouldSkipAdBreak() ?? false
+            // PLAYER-606: AirPlay conectado entre la carga del corte y su hora. El contenido no se llega
+            // a parar e IMA responde con la reanudación. Un VAST suelto empieza nada más cargar.
+            skippingAdBreak = !adsManager.adCuePoints.isEmpty && _video?.shouldSkipAdBreak() == true
             if skippingAdBreak {
                 adsManager.discardAdBreak()
                 return

@@ -92,6 +92,9 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
         }
     }
 
+    // PLAYER-605: arranque del vídeo en la tele con AirPlay
+    private var _externalStart = RCTExternalStart()
+
     /* IMA Ads */
     private var _adTagUrl: String?
     private var _adLanguage: String?
@@ -692,6 +695,7 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
     @objc
     func setSrc(_ source: NSDictionary!) {
         _contentReachedEnd = false
+        _externalStart.reset()
         // PLAYER-587: a new source does not inherit the ad state of the old one (changing the
         // source in the middle of an ad left _adPlaying set and the new source did not start).
         _adPlaying = false
@@ -1586,9 +1590,10 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
 
     /// PLAYER-606: con AirPlay, el reproductor de anuncios de IMA cierra la conexión con la tele al
     /// acabar y el contenido sigue en el dispositivo. La ruta cuenta aunque AVPlayer aún no haya
-    /// activado la reproducción externa (tarda unas décimas tras poner la fuente).
+    /// activado la reproducción externa (tarda unas décimas tras poner la fuente). Un corte que ya
+    /// se está viendo acaba: sus anuncios siguientes no se descartan.
     func shouldSkipAdBreak() -> Bool {
-        guard _skipAdsOnExternalPlayback else { return false }
+        guard _skipAdsOnExternalPlayback, !_adPlaying else { return false }
         #if os(visionOS)
             return false
         #else
@@ -1935,8 +1940,22 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
 
     // MARK: - RCTPlayerObserverHandler
 
-    func handleTimeUpdate(time _: CMTime) {
+    func handleTimeUpdate(time: CMTime) {
+        notifyExternalStartIfNeeded(time: time)
         sendProgressUpdate()
+    }
+
+    /// PLAYER-605: con AirPlay ya conectado, el fin de la carga es que el vídeo avance en la tele. El
+    /// didSet de `_isBuffering` avisa a JS aunque el valor no cambie.
+    private func notifyExternalStartIfNeeded(time: CMTime) {
+        #if !os(visionOS)
+            guard let _player, _externalStart.advanced(
+                to: CMTimeGetSeconds(time),
+                isPlaying: _player.timeControlStatus == .playing,
+                isExternalPlaybackActive: _player.isExternalPlaybackActive
+            ) else { return }
+            _isBuffering = false
+        #endif
     }
 
     func handleReadyForDisplay(changeObject _: Any, change _: NSKeyValueObservedChange<Bool>) {
@@ -2107,26 +2126,12 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
         }
     }
 
-    /// Si AVPlayer está reproduciendo, no está esperando datos: cierra un buffering que el KVO del
-    /// item no haya llegado a cerrar (EITB-1844) y, con AirPlay, el que JS abre al poner la fuente
-    /// (PLAYER-605). El didSet de `_isBuffering` avisa aunque el valor no cambie.
-    private func endBufferingIfPlaying(_ player: AVPlayer) {
-        #if os(visionOS)
-            let isExternalPlaybackActive = false
-        #else
-            let isExternalPlaybackActive = player.isExternalPlaybackActive
-        #endif
-        if RCTBufferingEnd.shouldNotify(
-            isPlaying: player.timeControlStatus == .playing,
-            isBuffering: _isBuffering,
-            isExternalPlaybackActive: isExternalPlaybackActive
-        ) {
+    func handleTimeControlStatusChange(player: AVPlayer, change: NSKeyValueObservedChange<AVPlayer.TimeControlStatus>) {
+        // Si AVPlayer está reproduciendo, no está esperando datos: cierra un buffering que el
+        // KVO del item no haya llegado a cerrar (EITB-1844).
+        if player.timeControlStatus == .playing && _isBuffering {
             _isBuffering = false
         }
-    }
-
-    func handleTimeControlStatusChange(player: AVPlayer, change: NSKeyValueObservedChange<AVPlayer.TimeControlStatus>) {
-        endBufferingIfPlaying(player)
         if player.timeControlStatus == change.oldValue && change.oldValue != nil {
             return
         }
@@ -2179,8 +2184,6 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
             // La llamada .initial (sin oldValue) solo informa a JS del estado al enganchar
             // el player: no es un cambio de ruta y no debe soltar la capa del vídeo.
             let isInitialValue = change.oldValue == nil
-            // AirPlay puede activarse cuando AVPlayer ya reproduce (PLAYER-605).
-            endBufferingIfPlaying(_player)
             if !isInitialValue && !_playInBackground && UIApplication.shared.applicationState == .background {
                 _playerLayer?.player = nil
                 _playerViewController?.player = nil
