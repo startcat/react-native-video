@@ -1212,6 +1212,7 @@ export function AudioFlavour(props: AudioFlavourProps): React.ReactElement {
 					adLanguage={props?.playerAds?.language}
 					adVastLoadTimeoutMs={toAdTimeoutMs(props?.playerAds?.vastLoadTimeoutMs)}
 					adMediaLoadTimeoutMs={toAdTimeoutMs(props?.playerAds?.mediaLoadTimeoutMs)}
+					skipAdsOnExternalPlayback={props?.playerAds?.skipOnExternalPlayback}
 					allowsExternalPlayback={true}
 					//volume={10}
 					controls={false}

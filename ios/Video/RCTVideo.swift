@@ -98,6 +98,7 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
     // PLAYER-584: tiempos de IMA en ms; 0 = el de IMA
     private var _adVastLoadTimeoutMs: Double = 0
     private var _adMediaLoadTimeoutMs: Double = 0
+    private var _skipAdsOnExternalPlayback = false
     #if RNUSE_GOOGLE_IMA
         private var _imaAdsManager: RCTIMAAdsManager!
         /* Playhead used by the SDK to track content video progress and insert mid-rolls. */
@@ -1576,6 +1577,24 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
     @objc
     func setAdMediaLoadTimeoutMs(_ adMediaLoadTimeoutMs: Double) {
         _adMediaLoadTimeoutMs = adMediaLoadTimeoutMs
+    }
+
+    @objc
+    func setSkipAdsOnExternalPlayback(_ skipAdsOnExternalPlayback: Bool) {
+        _skipAdsOnExternalPlayback = skipAdsOnExternalPlayback
+    }
+
+    /// PLAYER-606: con AirPlay, el reproductor de anuncios de IMA cierra la conexión con la tele al
+    /// acabar y el contenido sigue en el dispositivo. La ruta cuenta aunque AVPlayer aún no haya
+    /// activado la reproducción externa (tarda unas décimas tras poner la fuente).
+    func shouldSkipAdBreak() -> Bool {
+        guard _skipAdsOnExternalPlayback else { return false }
+        #if os(visionOS)
+            return false
+        #else
+            return _player?.isExternalPlaybackActive == true
+                || AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .airPlay }
+        #endif
     }
 
     #if RNUSE_GOOGLE_IMA

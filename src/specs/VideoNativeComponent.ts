@@ -322,6 +322,7 @@ export interface VideoNativeProps extends ViewProps {
 	adLanguage?: string;
 	adVastLoadTimeoutMs?: Int32;
 	adMediaLoadTimeoutMs?: Int32;
+	skipAdsOnExternalPlayback?: boolean; // ios, false
 	allowsExternalPlayback?: boolean; // ios, true
 	maxBitRate?: Float;
 	resizeMode?: WithDefault<string, "none">;

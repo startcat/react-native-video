@@ -49,6 +49,10 @@ Two optional props set IMA's timeouts, in milliseconds. Without them, or with `0
 
 On Android they are read when the ads loader is created, which happens together with the player, so a change only applies once the player is recreated (as with `adLanguage`). On iOS they are read for each ad request and ads manager, so a change applies to the next source.
 
+### AirPlay (iOS)
+
+IMA plays ads in its own player. When an ad ends with the content on an Apple TV, the Apple TV closes the connection and the content goes back to the device. With `skipAdsOnExternalPlayback`, every ad break is discarded while the output route is AirPlay and the content stays on the TV. It is checked for each break, a discarded break emits no ad events, and an AirPlay speaker also counts. It is off by default and does nothing on Android.
+
 ### With the `Player` component
 
 The `Player` component takes the same options in `playerAds`:
@@ -60,6 +64,7 @@ The `Player` component takes the same options in `playerAds`:
     language: 'es',
     vastLoadTimeoutMs: 5000, // → adVastLoadTimeoutMs
     mediaLoadTimeoutMs: 5000, // → adMediaLoadTimeoutMs
+    skipOnExternalPlayback: true, // → skipAdsOnExternalPlayback (iOS)
   }}
 />
 ```

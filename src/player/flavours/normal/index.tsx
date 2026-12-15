@@ -2608,6 +2608,7 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 						adLanguage={props?.playerAds?.language}
 						adVastLoadTimeoutMs={toAdTimeoutMs(props?.playerAds?.vastLoadTimeoutMs)}
 						adMediaLoadTimeoutMs={toAdTimeoutMs(props?.playerAds?.mediaLoadTimeoutMs)}
+						skipAdsOnExternalPlayback={props?.playerAds?.skipOnExternalPlayback}
 						allowsExternalPlayback={true}
 						//volume={10}
 						controls={false}

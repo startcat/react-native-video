@@ -10,6 +10,7 @@ RCT_EXPORT_VIEW_PROPERTY(adTagUrl, NSString);
 RCT_EXPORT_VIEW_PROPERTY(adLanguage, NSString);
 RCT_EXPORT_VIEW_PROPERTY(adVastLoadTimeoutMs, double);
 RCT_EXPORT_VIEW_PROPERTY(adMediaLoadTimeoutMs, double);
+RCT_EXPORT_VIEW_PROPERTY(skipAdsOnExternalPlayback, BOOL);
 RCT_EXPORT_VIEW_PROPERTY(maxBitRate, float);
 RCT_EXPORT_VIEW_PROPERTY(resizeMode, NSString);
 RCT_EXPORT_VIEW_PROPERTY(repeat, BOOL);
