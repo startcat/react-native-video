@@ -104,7 +104,7 @@ const TimeMarksComponent = ({
 	playerProgress,
 	playerTimeMarkers,
 	components,
-	canGoNext = false,
+	canGoNext = true,
 	onPress: propOnPress,
 	style,
 }: TimeMarksProps): React.ReactElement => {

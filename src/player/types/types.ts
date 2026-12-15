@@ -494,8 +494,8 @@ export interface TimeMarksProps {
 	playerTimeMarkers?: IPlayerTimeMarkers;
 	style?: any;
 
-	// La app gestiona el paso al siguiente vídeo (`events.onNext`). Sin él, saltar los créditos
-	// lleva a su final (PLAYER-604).
+	// La app gestiona el paso al siguiente vídeo (`events.onNext`). En `false`, saltar los créditos
+	// lleva a su final (PLAYER-604); por defecto manda `NEXT`, como siempre.
 	canGoNext?: boolean;
 
 	// Custom Components
