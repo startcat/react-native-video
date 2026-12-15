@@ -1,5 +1,14 @@
 
 
+## [8.5.11](https://github.com/startcat/react-native-video/compare/v8.5.10...v8.5.11) (2026-12-15)
+
+
+### Bug Fixes
+
+* **cast:** solo al unirse se conserva la posición de un directo con DVR ([321b1ab](https://github.com/startcat/react-native-video/commit/321b1abd9cb6c686e0d4da4231a5bf5db6b5ddac))
+* **cast:** tras un corte, un directo con DVR sigue en la tele donde estaba ([09ae667](https://github.com/startcat/react-native-video/commit/09ae6675e9340e1e32b3f2b56aa8dedf55dcc4a3))
+* **cast:** un directo con DVR empieza en directo en la tele, y unirse a él no la mueve ([cbe4929](https://github.com/startcat/react-native-video/commit/cbe49298222e87f888bde222377bd03b739d1194))
+
 ## [8.5.10](https://github.com/startcat/react-native-video/compare/v8.5.9...v8.5.10) (2026-12-14)
 
 
