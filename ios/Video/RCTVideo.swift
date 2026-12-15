@@ -2088,12 +2088,26 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
         }
     }
 
-    func handleTimeControlStatusChange(player: AVPlayer, change: NSKeyValueObservedChange<AVPlayer.TimeControlStatus>) {
-        // Si AVPlayer está reproduciendo, no está esperando datos: cierra un buffering que el
-        // KVO del item no haya llegado a cerrar (EITB-1844).
-        if player.timeControlStatus == .playing && _isBuffering {
+    /// Si AVPlayer está reproduciendo, no está esperando datos: cierra un buffering que el KVO del
+    /// item no haya llegado a cerrar (EITB-1844) y, con AirPlay, el que JS abre al poner la fuente
+    /// (PLAYER-605). El didSet de `_isBuffering` avisa aunque el valor no cambie.
+    private func endBufferingIfPlaying(_ player: AVPlayer) {
+        #if os(visionOS)
+            let isExternalPlaybackActive = false
+        #else
+            let isExternalPlaybackActive = player.isExternalPlaybackActive
+        #endif
+        if RCTBufferingEnd.shouldNotify(
+            isPlaying: player.timeControlStatus == .playing,
+            isBuffering: _isBuffering,
+            isExternalPlaybackActive: isExternalPlaybackActive
+        ) {
             _isBuffering = false
         }
+    }
+
+    func handleTimeControlStatusChange(player: AVPlayer, change: NSKeyValueObservedChange<AVPlayer.TimeControlStatus>) {
+        endBufferingIfPlaying(player)
         if player.timeControlStatus == change.oldValue && change.oldValue != nil {
             return
         }
@@ -2146,6 +2160,8 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
             // La llamada .initial (sin oldValue) solo informa a JS del estado al enganchar
             // el player: no es un cambio de ruta y no debe soltar la capa del vídeo.
             let isInitialValue = change.oldValue == nil
+            // AirPlay puede activarse cuando AVPlayer ya reproduce (PLAYER-605).
+            endBufferingIfPlaying(_player)
             if !isInitialValue && !_playInBackground && UIApplication.shared.applicationState == .background {
                 _playerLayer?.player = nil
                 _playerViewController?.player = nil
