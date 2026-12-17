@@ -79,7 +79,7 @@ import {
 	shouldReplaceVodDurationOnLoad,
 	type VodDurationOrigin,
 } from "./vodDurationPolicy";
-import { opensAdBreak, showsExternalPoster } from "./adBreakPolicy";
+import { loadDuringAdIsContent, opensAdBreak, showsExternalPoster } from "./adBreakPolicy";
 import { resolveVideoQuality } from "./videoQualityPolicy";
 import { scheduleProgressStateUpdate, updateProgressState } from "./progressStatePolicy";
 import { shouldArmInitialGoToLive, shouldCancelInitialGoToLiveOnLoad } from "./dvrStartPolicy";
@@ -1740,6 +1740,12 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 			currentLogger.current?.info(
 				`handleOnLoad - Ignoring during ad playback (duration: ${e.duration}s, tracks would be from ad)`
 			);
+			// Las pistas se guardan: ensureContentLoaded hace el menú con ellas cuando acaba el anuncio.
+			if (loadDuringAdIsContent(Platform.OS, currentSourceType.current)) {
+				cachedAudioTracksRef.current = e.audioTracks ?? [];
+				cachedTextTracksRef.current = e.textTracks ?? [];
+				cachedVideoTracksRef.current = e.videoTracks ?? [];
+			}
 			return;
 		}
 

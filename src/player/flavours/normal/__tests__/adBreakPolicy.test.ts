@@ -1,4 +1,4 @@
-import { opensAdBreak, showsExternalPoster } from "../adBreakPolicy";
+import { loadDuringAdIsContent, opensAdBreak, showsExternalPoster } from "../adBreakPolicy";
 
 /**
  * Inicio de un corte de IMA en el flavour normal — PLAYER-592.
@@ -49,5 +49,20 @@ describe("póster con el vídeo en la tele (PLAYER-606)", () => {
 
 	it("sin la opción, el anuncio va a la tele y el póster sigue", () => {
 		expect(showsExternalPoster({ ...onTv, isPlayingAd: true })).toBe(true);
+	});
+});
+
+describe("loadDuringAdIsContent: un onLoad que llega con el anuncio sin cerrar", () => {
+	it("en Android es siempre del contenido: el nativo no avisa de la carga de un anuncio", () => {
+		expect(loadDuringAdIsContent("android", "content")).toBe(true);
+	});
+
+	it("en iOS puede ser del anuncio", () => {
+		expect(loadDuringAdIsContent("ios", "content")).toBe(false);
+	});
+
+	it("el del tudum no trae las pistas del contenido", () => {
+		expect(loadDuringAdIsContent("android", "tudum")).toBe(false);
+		expect(loadDuringAdIsContent("android", null)).toBe(false);
 	});
 });
