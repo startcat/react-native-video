@@ -23,8 +23,8 @@ describe("playerAds.skipOnExternalPlayback llega a iOS (PLAYER-606)", () => {
 		expect(read("ios/Video/RCTVideo.swift")).toContain("func setSkipAdsOnExternalPlayback(");
 	});
 
-	it("IMA la mira al cargar cada corte y al pedir la pausa", () => {
+	it("IMA la mira al ofrecer cada corte (EITB-2119), al cargarlo y al pedir la pausa", () => {
 		const manager = read("ios/Video/Features/RCTIMAAdsManager.swift");
-		expect(manager.match(/shouldSkipAdBreak\(\)/g)).toHaveLength(2);
+		expect(manager.match(/shouldSkipAdBreak\(\)/g)).toHaveLength(3);
 	});
 });

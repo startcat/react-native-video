@@ -11,6 +11,8 @@ RCT_EXPORT_VIEW_PROPERTY(adLanguage, NSString);
 RCT_EXPORT_VIEW_PROPERTY(adVastLoadTimeoutMs, double);
 RCT_EXPORT_VIEW_PROPERTY(adMediaLoadTimeoutMs, double);
 RCT_EXPORT_VIEW_PROPERTY(skipAdsOnExternalPlayback, BOOL);
+RCT_EXPORT_VIEW_PROPERTY(controlAdBreaks, BOOL);
+RCT_EXPORT_VIEW_PROPERTY(hideAdLabel, BOOL);
 RCT_EXPORT_VIEW_PROPERTY(maxBitRate, float);
 RCT_EXPORT_VIEW_PROPERTY(resizeMode, NSString);
 RCT_EXPORT_VIEW_PROPERTY(repeat, BOOL);
@@ -78,6 +80,8 @@ RCT_EXTERN_METHOD(save : (NSDictionary*)options reactTag : (nonnull NSNumber*)re
                       resolve rejecter : (RCTPromiseRejectBlock)reject)
 
 RCT_EXTERN_METHOD(seek : (NSDictionary*)info reactTag : (nonnull NSNumber*)reactTag)
+
+RCT_EXTERN_METHOD(resolveAdBreak : (nonnull NSNumber*)play reactTag : (nonnull NSNumber*)reactTag)
 
 RCT_EXTERN_METHOD(setPlayerPauseState : (nonnull NSNumber*)paused reactTag : (nonnull NSNumber*)reactTag)
 
