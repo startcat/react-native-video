@@ -103,6 +103,8 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 	const [adOverlayState, setAdOverlayState] = useState<AdOverlayState | null>(null);
 	const AdOverlay = props.components?.adOverlay;
 	const getSeekAdBreakRef = useRef<(time: number) => number | undefined>(() => undefined);
+	const onChangeCommonDataRef = useRef(props.events?.onChangeCommonData);
+	onChangeCommonDataRef.current = props.events?.onChangeCommonData;
 	const hasAdFinishedRef = useRef<boolean>(false);
 	const postAdTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const postAdSeekDoneRef = useRef<boolean>(false);
@@ -1006,11 +1008,16 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 		try {
 			currentLogger.current?.debug(`handleOnSeekRequest: ${playerTime}`);
 			phaseManagerRef.current.transition(PlaybackPhase.SEEKING, "onSeekRequest");
-			refVideoPlayer.current?.seek(
-				playerTime,
-				undefined,
-				getSeekAdBreakRef.current(playerTime)
-			);
+			const adBreak = getSeekAdBreakRef.current(playerTime);
+			refVideoPlayer.current?.seek(playerTime, undefined, adBreak);
+			// EITB-2119: el corte empieza en el mismo salto y, hasta que acaba, no llega ningún progreso del
+			// destino. Sin este aviso, un error durante el anuncio devolvía a la app a antes del salto.
+			if (adBreak !== undefined && adBreak >= 0) {
+				onChangeCommonDataRef.current?.({
+					time: playerTime,
+					duration: vodProgressManagerRef.current?.duration || 0,
+				});
+			}
 		} catch (error: any) {
 			currentLogger.current?.error(`handleOnSeekRequest failed: ${error?.message}`);
 			handleOnInternalError(handleErrorException(error, "PLAYER_SEEK_FAILED"));
