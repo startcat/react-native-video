@@ -47,7 +47,9 @@ export function nextAdOverlayState(
 			if (!state || remainingSeconds === undefined) {
 				return state;
 			}
-			return remainingSeconds === state.remainingSeconds ? state : { ...state, remainingSeconds };
+			return remainingSeconds === state.remainingSeconds
+				? state
+				: { ...state, remainingSeconds };
 		}
 		case "CONTENT_RESUME_REQUESTED":
 		case "ALL_ADS_COMPLETED":

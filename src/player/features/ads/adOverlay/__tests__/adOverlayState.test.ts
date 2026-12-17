@@ -18,15 +18,19 @@ describe("nextAdOverlayState: posición, total y tiempo restante del anuncio", (
 
 	it("Android: cadenas, y el progreso en milisegundos", () => {
 		const started = ev("STARTED", { adPosition: "2", totalAds: "2", duration: "24.0" });
-		expect(
-			run(started, ev("AD_PROGRESS", { position: "4000", duration: "24000" }))
-		).toEqual({ position: 2, total: 2, remainingSeconds: 20 });
+		expect(run(started, ev("AD_PROGRESS", { position: "4000", duration: "24000" }))).toEqual({
+			position: 2,
+			total: 2,
+			remainingSeconds: 20,
+		});
 	});
 
 	it("dentro del mismo segundo no cambia, para no repintar", () => {
 		const state = run(ev("STARTED", { adPosition: 1, totalAds: 1, duration: 10 }));
 		const a = nextAdOverlayState(state, ev("AD_PROGRESS", { currentTime: 3.1, duration: 10 }));
-		expect(nextAdOverlayState(a, ev("AD_PROGRESS", { currentTime: 3.4, duration: 10 }))).toBe(a);
+		expect(nextAdOverlayState(a, ev("AD_PROGRESS", { currentTime: 3.4, duration: 10 }))).toBe(
+			a
+		);
 	});
 
 	it("nunca baja de cero", () => {

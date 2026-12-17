@@ -7,7 +7,7 @@ import { styles } from "../../../../flavours/styles";
 const NORMAL = resolve(__dirname, "../../../../flavours/normal/index.tsx");
 
 jest.mock("react-native", () => ({
-	StyleSheet: { create: (styles: unknown) => styles, absoluteFillObject: {} },
+	StyleSheet: { create: (sheet: unknown) => sheet, absoluteFillObject: {} },
 }));
 
 describe("El contenedor de components.adOverlay no tapa el anuncio", () => {
