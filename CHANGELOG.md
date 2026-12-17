@@ -1,5 +1,28 @@
 
 
+## [8.5.16](https://github.com/startcat/react-native-video/compare/v8.5.15...v8.5.16) (2026-12-17)
+
+
+### Bug Fixes
+
+* **android:** el menú de audio y subtítulos ya no sale vacío tras un pre-roll (EITB-2119) ([f855dd8](https://github.com/startcat/react-native-video/commit/f855dd8b603d8e85dd941abedea2585cac0202c2))
+* **android:** recargar la fuente no deja los cortes sin anuncio ni devuelve el vídeo al principio (EITB-2119) ([1ccfe8f](https://github.com/startcat/react-native-video/commit/1ccfe8f6a4687b8e80ee1e0ca6e3b862c698c687))
+* **android:** retroceder desde la notificación vuelve a enseñar los cortes de delante (EITB-2119) ([372d975](https://github.com/startcat/react-native-video/commit/372d9751883334178484f65dd2f8b5015876cb25))
+* **ios:** el final de un corte no se pierde si IMA ya ha ofrecido el siguiente (EITB-2119) ([b0402f5](https://github.com/startcat/react-native-video/commit/b0402f5659903c432c90c221859fbdd374422fab))
+* **ios:** el pre-roll no se cambia por un mid-roll si IMA pide reanudar antes de ponerlo (EITB-2119) ([5eb7891](https://github.com/startcat/react-native-video/commit/5eb7891463a8bd93af1d55837607c36a696393f2))
+* **player:** cerrar durante un mid-roll conserva el punto al que se había saltado (EITB-2119) ([d592ce4](https://github.com/startcat/react-native-video/commit/d592ce42eefbc666322b4d99c4cd0457a653a0d5))
+* **player:** el contenedor del rótulo no tapa el anuncio (EITB-2119) ([a557895](https://github.com/startcat/react-native-video/commit/a5578955df9d8cb5c285cda0aec37f77a69e2059))
+* **player:** el salto con corte avisa de su destino, por si algo falla durante el anuncio (EITB-2119) ([7d7a479](https://github.com/startcat/react-native-video/commit/7d7a47975fd0fe6f197655a06ed69de75542defb))
+* **player:** un solo corte por salto y el fin del contenido no sale si se retrocede (EITB-2119) ([35efb9c](https://github.com/startcat/react-native-video/commit/35efb9c0176e21a9ef3c1da7b12d6fda74db6cbe))
+
+
+### Features
+
+* **ads:** reglas de los mid-rolls en JS (EITB-2119) ([cbdd70b](https://github.com/startcat/react-native-video/commit/cbdd70bf016ca614d9d48c804310acf0b45efc67))
+* **android:** JS decide qué cortes del VMAP suenan (EITB-2119) ([b683930](https://github.com/startcat/react-native-video/commit/b683930e4ccfed68b2026d52bd62cc9f780c3978))
+* **ios:** JS decide qué cortes del VMAP suenan (EITB-2119) ([38f2e03](https://github.com/startcat/react-native-video/commit/38f2e0346328c9f5c5e91679b5e41a81cb12e24e))
+* **player:** mid-rolls con marcas en la barra y rótulo propio (EITB-2119) ([6e0c1d0](https://github.com/startcat/react-native-video/commit/6e0c1d0c4a72b30da3c9e9d9f5e98f8cfd7ac188))
+
 ## [8.5.15](https://github.com/startcat/react-native-video/compare/v8.5.14...v8.5.15) (2026-12-15)
 
 
