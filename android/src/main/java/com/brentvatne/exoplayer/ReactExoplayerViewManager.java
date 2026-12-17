@@ -191,7 +191,6 @@ public class ReactExoplayerViewManager extends ViewGroupManager<ReactExoplayerVi
         videoView.setAdLanguage(TextUtils.isEmpty(language) ? null : language);
     }
 
-    // PLAYER-584: tiempos de IMA en ms; 0 (o sin la prop) = el de IMA
     @ReactProp(name = PROP_CONTROL_AD_BREAKS, defaultBoolean = false)
     public void setControlAdBreaks(final ReactExoplayerView videoView, final boolean control) {
         videoView.setControlAdBreaks(control);
@@ -207,6 +206,7 @@ public class ReactExoplayerViewManager extends ViewGroupManager<ReactExoplayerVi
         videoView.setHideAdLabel(hide);
     }
 
+    // PLAYER-584: tiempos de IMA en ms; 0 (o sin la prop) = el de IMA
     @ReactProp(name = PROP_AD_VAST_LOAD_TIMEOUT_MS, defaultInt = 0)
     public void setAdVastLoadTimeoutMs(final ReactExoplayerView videoView, final int timeoutMs) {
         videoView.setAdVastLoadTimeoutMs(timeoutMs);

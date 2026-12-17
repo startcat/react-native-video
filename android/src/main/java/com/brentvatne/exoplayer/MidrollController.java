@@ -63,6 +63,9 @@ final class MidrollController implements AdsLoader, Player.Listener {
     @Nullable private EventListener downstream;
     @Nullable private Runnable startBreak;
 
+    /** La petición de anuncios en curso, como la identifica media3. */
+    @Nullable private Object adsId;
+
     /** El estado de media3, sin tocar. Hasta que no llega el primero, a ExoPlayer no se le da ninguno. */
     private AdPlaybackState real = AdPlaybackState.NONE;
     private boolean hasRealState;
@@ -100,27 +103,40 @@ final class MidrollController implements AdsLoader, Player.Listener {
     /**
      * Antes de dar a ExoPlayer una fuente nueva.
      *
+     * @param newAdsId el {@code adsId} de la fuente. Si es el de la anterior (se recarga el mismo contenido, p. ej. al
+     *     reintentar la licencia), media3 sigue con la misma petición de anuncios y no vuelve a llamar a
+     *     {@link #onAdsManager}: lo que ya se sabe de sus cortes, y el que esté en marcha, siguen valiendo.
      * @param startMs punto de inicio de la reproducción.
      * @param previous los cortes de antes, si el reproductor se rehace con el mismo contenido: los vistos siguen vistos.
      */
-    void prepare(long startMs, @Nullable MidrollTimeline previous) {
-        handler.removeCallbacksAndMessages(null);
+    void prepare(@Nullable Object newAdsId, long startMs, @Nullable MidrollTimeline previous) {
+        boolean keepsAds = newAdsId != null && newAdsId.equals(adsId);
+        adsId = newAdsId;
         landingUs = Util.msToUs(Math.max(0, startMs));
-        timeline = previous != null ? previous : new MidrollTimeline(landingUs);
+        if (previous != null) {
+            timeline = previous;
+        } else if (!keepsAds) {
+            timeline = new MidrollTimeline(landingUs);
+        }
         timeline.setSkipMidrolls(skipMidrolls);
         real = AdPlaybackState.NONE;
         shown = AdPlaybackState.NONE;
         hasRealState = false;
+        deferredSeekMs = C.TIME_UNSET;
+        handler.removeCallbacks(timelineTimeout);
+        pendingJump = null;
+        downstream = null;
+        if (keepsAds) {
+            return;
+        }
+        handler.removeCallbacksAndMessages(null);
         isVmap = false;
         chosenUs = NO_CUE;
         offeredUs = NO_CUE;
         startedUs = NO_CUE;
         waitsForPreroll = false;
         isBreakActive = false;
-        deferredSeekMs = C.TIME_UNSET;
-        pendingJump = null;
         startBreak = null;
-        downstream = null;
     }
 
     MidrollTimeline getTimeline() {
@@ -410,7 +426,7 @@ final class MidrollController implements AdsLoader, Player.Listener {
     public void start(
             @NonNull AdsMediaSource source,
             @NonNull DataSpec adTagDataSpec,
-            @NonNull Object adsId,
+            @NonNull Object sourceAdsId,
             @NonNull AdViewProvider adViewProvider,
             @NonNull EventListener eventListener) {
         downstream = eventListener;
@@ -436,7 +452,7 @@ final class MidrollController implements AdsLoader, Player.Listener {
             }
         };
         proxies.put(eventListener, proxy);
-        inner.start(source, adTagDataSpec, adsId, adViewProvider, proxy);
+        inner.start(source, adTagDataSpec, sourceAdsId, adViewProvider, proxy);
     }
 
     @Override

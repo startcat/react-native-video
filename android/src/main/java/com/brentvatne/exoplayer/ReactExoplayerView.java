@@ -1372,11 +1372,13 @@ public class ReactExoplayerView extends FrameLayout implements
             return;
         }
         MediaSource mediaSourceWithAds = null;
+        Object adsId = null;
         if (adTagUrl != null && adsLoader != null) {
+            adsId = ImmutableList.of(source.getUri(), adTagUrl);
             DefaultMediaSourceFactory mediaSourceFactory = new DefaultMediaSourceFactory(mediaDataSourceFactory)
                     .setLocalAdInsertionComponents(unusedAdTagUri -> currentAdsLoader(), exoPlayerView);
             DataSpec adTagDataSpec = new DataSpec(adTagUrl);
-            mediaSourceWithAds = new AdsMediaSource(videoSource, adTagDataSpec, ImmutableList.of(source.getUri(), adTagUrl), mediaSourceFactory, currentAdsLoader(), exoPlayerView);
+            mediaSourceWithAds = new AdsMediaSource(videoSource, adTagDataSpec, adsId, mediaSourceFactory, currentAdsLoader(), exoPlayerView);
         } else {
             if (adTagUrl == null && adsLoader != null) {
                 currentAdsLoader().release();
@@ -1415,11 +1417,14 @@ public class ReactExoplayerView extends FrameLayout implements
 
         boolean haveResumePosition = resumeWindow != C.INDEX_UNSET;
         if (midrolls != null) {
-            midrolls.prepare(haveResumePosition ? resumePosition : source.getStartPositionMs(),
+            midrolls.prepare(adsId, haveResumePosition ? resumePosition : source.getStartPositionMs(),
                     haveResumePosition ? midrollTimeline : null);
             midrollTimeline = midrolls.getTimeline();
         }
-        if (haveResumePosition) {
+        if (haveResumePosition && midrolls != null && player.isPlayingAd()) {
+            // EITB-2119: ExoPlayer no salta mientras suena un anuncio, y el contenido volvería a empezar.
+            player.setMediaSource(mediaSource, resumePosition);
+        } else if (haveResumePosition) {
             player.seekTo(resumeWindow, resumePosition);
             player.setMediaSource(mediaSource, false);
         } else if (source.getStartPositionMs() > 0) {
