@@ -328,6 +328,14 @@ final class MidrollController implements AdsLoader, Player.Listener {
     @Override
     public void onPositionDiscontinuity(
             @NonNull Player.PositionInfo oldPosition, @NonNull Player.PositionInfo newPosition, int reason) {
+        // La notificación salta en el propio reproductor, sin pasar por seek(). Hacia delante, ExoPlayer ya pone el
+        // último corte del trayecto; hacia atrás hay que volver a enseñar los que quedan por delante.
+        long contentUs = Util.msToUs(newPosition.contentPositionMs);
+        if (isVmap && reason == Player.DISCONTINUITY_REASON_SEEK && pendingJump == null
+                && newPosition.adGroupIndex == C.INDEX_UNSET && contentUs < landingUs) {
+            landingUs = contentUs;
+            show();
+        }
         onPlayerMoved();
     }
 
