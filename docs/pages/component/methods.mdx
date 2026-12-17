@@ -92,6 +92,22 @@ By default iOS seeks within 100 milliseconds of the target position. If you need
 
 tolerance is the max distance in milliseconds from the seconds position that's allowed. Using a more exact tolerance can cause seeks to take longer. If you want to seek exactly, set tolerance to 0.
 
+#### Ad break
+
+<PlatformsList types={['Android']} />
+
+`seek(seconds, tolerance, adBreak)`
+
+With [`controlAdBreaks`](./props#controladbreaks), `adBreak` is the cue point, in content seconds, of the ad break that plays with this seek; `-1` or omitted, none.
+
+### `resolveAdBreak`
+
+<PlatformsList types={['iOS']} />
+
+`resolveAdBreak(play)`
+
+With [`controlAdBreaks`](./props#controladbreaks), answers to the break IMA has just offered with `AD_BREAK_READY`: whether it plays. It does nothing on Android.
+
 ### `setVolume`
 
 <PlatformsList types={['Android', 'iOS']} />

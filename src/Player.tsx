@@ -257,6 +257,35 @@ export function Player(props: PlayerProps): React.ReactElement | null {
 	 *
 	 */
 
+	const reportWatchingProgress = (isMidrollStarting: boolean) => {
+		if (!playerProgress.current) {
+			return;
+		}
+		const now = Date.now();
+		const currentTime = playerProgress.current.currentTime || 0;
+
+		if (
+			shouldReportWatchingProgress({
+				hasHook: typeof props.hooks?.addContentProgress === "function",
+				intervalMs: props.hooks?.watchingProgressInterval,
+				now,
+				lastReportAt: lastWatchingProgressReportAt.current,
+				lastReportedTime: lastWatchingProgressTime.current,
+				currentTime,
+				duration: playerProgress.current.duration,
+				isPaused: !!playerProgress.current.isPaused,
+				isLive: !!props.playerProgress?.isLive,
+				isCasting: isCasting.current,
+				isPlayingAd: isPlayingAd.current === true,
+				isMidrollStarting,
+			})
+		) {
+			lastWatchingProgressReportAt.current = now;
+			lastWatchingProgressTime.current = currentTime;
+			props.hooks?.addContentProgress?.(currentTime, playerProgress.current.duration || 0);
+		}
+	};
+
 	const handleChangeCommonData = (data: ICommonData) => {
 		const preferencesData: IPreferencesCommonData = {};
 		// Durante un ad, NO actualizamos currentTime/duration en playerProgress ni
@@ -296,32 +325,8 @@ export function Player(props: PlayerProps): React.ReactElement | null {
 			);
 		}
 
-		if (data?.time !== undefined && playerProgress.current) {
-			const now = Date.now();
-			const currentTime = playerProgress.current.currentTime || 0;
-
-			if (
-				shouldReportWatchingProgress({
-					hasHook: typeof props.hooks?.addContentProgress === "function",
-					intervalMs: props.hooks?.watchingProgressInterval,
-					now,
-					lastReportAt: lastWatchingProgressReportAt.current,
-					lastReportedTime: lastWatchingProgressTime.current,
-					currentTime,
-					duration: playerProgress.current.duration,
-					isPaused: !!playerProgress.current.isPaused,
-					isLive: !!props.playerProgress?.isLive,
-					isCasting: isCasting.current,
-					isPlayingAd: isAd,
-				})
-			) {
-				lastWatchingProgressReportAt.current = now;
-				lastWatchingProgressTime.current = currentTime;
-				props.hooks?.addContentProgress?.(
-					currentTime,
-					playerProgress.current.duration || 0
-				);
-			}
+		if (data?.time !== undefined) {
+			reportWatchingProgress(false);
 		}
 
 		if (data?.paused !== undefined && playerProgress.current) {
@@ -387,6 +392,9 @@ export function Player(props: PlayerProps): React.ReactElement | null {
 
 		// Actualizar estado de reproducción de anuncios
 		if (data?.isPlayingAd !== undefined) {
+			if (data.isPlayingAd && data.isMidroll) {
+				reportWatchingProgress(true);
+			}
 			isPlayingAd.current = data.isPlayingAd;
 			currentLogger.current?.debug(`[Player] isPlayingAd changed to: ${data.isPlayingAd}`);
 			// Propagar el evento al consumidor

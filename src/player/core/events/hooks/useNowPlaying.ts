@@ -44,6 +44,8 @@ export interface UseNowPlayingProps {
 	refVideoPlayer: { current: NowPlayingPlayerRef | null };
 	/** Setter del estado pausado del flavour (mantiene la UI sincronizada). */
 	setPaused: (paused: boolean) => void;
+	/** Si los saltos del mando se atienden ahora. Sin ella, siempre (EITB-2119: en un corte publicitario, no). */
+	canSeek?: () => boolean;
 	/**
 	 * Navegación de cola del consumidor. RNV reproduce un único vídeo, así que sin
 	 * estos callbacks los comandos next/previous siguen siendo un no-op, como hasta
@@ -75,6 +77,7 @@ export const useNowPlaying = ({
 	paused = false,
 	refVideoPlayer,
 	setPaused,
+	canSeek,
 	onNext,
 	onPrevious,
 }: UseNowPlayingProps): UseNowPlayingReturn => {
@@ -92,11 +95,13 @@ export const useNowPlaying = ({
 	const lastPositionPushRef = useRef<number>(0);
 	const refVideoPlayerRef = useRef(refVideoPlayer);
 	const setPausedRef = useRef(setPaused);
+	const canSeekRef = useRef(canSeek);
 	const onNextRef = useRef(onNext);
 	const onPreviousRef = useRef(onPrevious);
 
 	refVideoPlayerRef.current = refVideoPlayer;
 	setPausedRef.current = setPaused;
+	canSeekRef.current = canSeek;
 	onNextRef.current = onNext;
 	onPreviousRef.current = onPrevious;
 	sourceRef.current = metadata ?? {};
@@ -124,7 +129,11 @@ export const useNowPlaying = ({
 		}
 
 		const sink: NowPlayingCommandSink = {
-			seekTo: (seconds: number) => refVideoPlayerRef.current.current?.seek(seconds),
+			seekTo: (seconds: number) => {
+				if (canSeekRef.current?.() ?? true) {
+					refVideoPlayerRef.current.current?.seek(seconds);
+				}
+			},
 			setPaused: (value: boolean) => setPausedRef.current(value),
 			getPaused: () => pausedRef.current,
 			next: () => onNextRef.current?.(),

@@ -179,6 +179,14 @@ export interface IPlayerAds {
 	 */
 	skipOnExternalPlayback?: boolean;
 
+	/**
+	 * VMAP mid-rolls with the editorial rules of the EITB web player (EITB-2119): which break plays after a
+	 * seek, none at or before the start position, and the pending ones in `sliderValues.midrollMarks`.
+	 * `allowed: false` (live, short contents) drops every mid-roll but keeps the pre-roll and the post-roll.
+	 * Omitted: IMA plays the breaks on its own, as before.
+	 */
+	midrolls?: { allowed: boolean };
+
 	// Cast skip-ad — populated by the cast flavour, ignored by the normal flavour.
 	/** True while a Chromecast ad break is playing on the receiver. */
 	isPlayingAd?: boolean;

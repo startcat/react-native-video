@@ -102,10 +102,14 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
     private var _adVastLoadTimeoutMs: Double = 0
     private var _adMediaLoadTimeoutMs: Double = 0
     private var _skipAdsOnExternalPlayback = false
+    private var _controlsAdBreaks = false
+    private var _hidesAdLabel = false
     #if RNUSE_GOOGLE_IMA
         private var _imaAdsManager: RCTIMAAdsManager!
         /* Playhead used by the SDK to track content video progress and insert mid-rolls. */
         private var _contentPlayhead: IMAAVPlayerContentPlayhead?
+        /// EITB-2119: la posición que lee IMA cuando JS decide los cortes.
+        private var _adPlayhead: RCTAdContentPlayhead?
     #endif
     private var _didRequestAds = false
     private var _adPlaying = false
@@ -688,6 +692,8 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
             if _adTagUrl != nil {
                 // Set up your content playhead and contentComplete callback.
                 _contentPlayhead = IMAAVPlayerContentPlayhead(avPlayer: _player!)
+                _adPlayhead?.stop()
+                _adPlayhead = _controlsAdBreaks ? RCTAdContentPlayhead(avPlayer: _player!) : nil
 
                 _imaAdsManager.setUpAdsLoader()
             }
@@ -1588,6 +1594,16 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
     }
 
     @objc
+    func setControlAdBreaks(_ controlAdBreaks: Bool) {
+        _controlsAdBreaks = controlAdBreaks
+    }
+
+    @objc
+    func setHideAdLabel(_ hideAdLabel: Bool) {
+        _hidesAdLabel = hideAdLabel
+    }
+
+    @objc
     func setSkipAdsOnExternalPlayback(_ skipAdsOnExternalPlayback: Bool) {
         _skipAdsOnExternalPlayback = skipAdsOnExternalPlayback
     }
@@ -1614,8 +1630,30 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
     }
 
     #if RNUSE_GOOGLE_IMA
-        func getContentPlayhead() -> IMAAVPlayerContentPlayhead? {
-            return _contentPlayhead
+        func getContentPlayhead() -> (NSObject & IMAContentPlayhead)? {
+            return _adPlayhead ?? _contentPlayhead
+        }
+
+        func controlsAdBreaks() -> Bool {
+            return _controlsAdBreaks
+        }
+
+        func hidesAdLabel() -> Bool {
+            return _hidesAdLabel
+        }
+
+        func releaseAdPlayhead() {
+            _adPlayhead?.releaseStart()
+        }
+
+        /// Posición real del contenido (s) con la que JS juzga el corte que ofrece IMA.
+        func contentTimeForAds() -> Double {
+            let time = _player?.currentItem?.currentTime() ?? .zero
+            return time.isNumeric ? max(0, time.seconds) : 0
+        }
+
+        func resolveAdBreak(play: Bool) {
+            _imaAdsManager.resolveAdBreak(play: play)
         }
     #endif
     func setAdPlaying(_ adPlaying: Bool) {
@@ -1882,6 +1920,8 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
         #if RNUSE_GOOGLE_IMA
             _imaAdsManager.teardown()
             _contentPlayhead = nil
+            _adPlayhead?.stop()
+            _adPlayhead = nil
         #endif
         cancelAdStartTimeout()
         _adStartGate.reset()

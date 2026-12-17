@@ -55,4 +55,15 @@ describe("watchingProgressPolicy — shouldReportWatchingProgress", () => {
 		expect(shouldReportWatchingProgress({ ...base, lastReportedTime: 42 })).toBe(false);
 		expect(shouldReportWatchingProgress({ ...base, lastReportedTime: 39 })).toBe(true);
 	});
+
+	it("al empezar un mid-roll reporta el punto sin esperar al intervalo (EITB-2119)", () => {
+		const landing = {
+			...base,
+			lastReportAt: 9900,
+			lastReportedTime: 39,
+			isMidrollStarting: true,
+		};
+		expect(shouldReportWatchingProgress(landing)).toBe(true);
+		expect(shouldReportWatchingProgress({ ...landing, lastReportedTime: 42 })).toBe(false);
+	});
 });

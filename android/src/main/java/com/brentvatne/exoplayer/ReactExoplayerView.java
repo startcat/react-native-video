@@ -82,6 +82,7 @@ import androidx.media3.exoplayer.drm.HttpMediaDrmCallback;
 import androidx.media3.exoplayer.drm.UnsupportedDrmException;
 import androidx.media3.exoplayer.hls.HlsMediaSource;
 import androidx.media3.exoplayer.ima.ImaAdsLoader;
+import androidx.media3.exoplayer.ima.MidrollImaFactory;
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo;
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil;
 import androidx.media3.exoplayer.rtsp.RtspMediaSource;
@@ -94,6 +95,7 @@ import androidx.media3.exoplayer.source.MergingMediaSource;
 import androidx.media3.exoplayer.source.ProgressiveMediaSource;
 import androidx.media3.exoplayer.source.SingleSampleMediaSource;
 import androidx.media3.exoplayer.source.TrackGroupArray;
+import androidx.media3.exoplayer.source.ads.AdsLoader;
 import androidx.media3.exoplayer.source.ads.AdsMediaSource;
 import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection;
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
@@ -147,6 +149,7 @@ import java.net.CookiePolicy;
 import java.lang.Math;
 import java.util.List;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
@@ -180,7 +183,8 @@ public class ReactExoplayerView extends FrameLayout implements
         DrmSessionEventListener,
         IOfflineLicenseManagerListener, // Dani
         AdEvent.AdEventListener,
-        AdErrorEvent.AdErrorListener {
+        AdErrorEvent.AdErrorListener,
+        MidrollController.Listener {
 
     /*
      * PLAYER-575: fracción del heap de Java de la app (Runtime.maxMemory()) que puede ocupar lo
@@ -218,6 +222,12 @@ public class ReactExoplayerView extends FrameLayout implements
     private ExoPlayerView exoPlayerView;
     private FullScreenPlayerView fullScreenPlayerView;
     private ImaAdsLoader adsLoader;
+    /** EITB-2119: los cortes del VMAP los decide JS. Solo con {@code controlAdBreaks}; null sin él. */
+    private MidrollController midrolls;
+    private MidrollTimeline midrollTimeline;
+    private boolean controlAdBreaks = false;
+    private boolean skipMidrolls = false;
+    private boolean hideAdLabel = false;
 
     private DataSource.Factory mediaDataSourceFactory;
     private ExoPlayer player;
@@ -330,6 +340,10 @@ public class ReactExoplayerView extends FrameLayout implements
         if (player != null) {
             if (playerControlView != null && isPlayingAd() && controls) {
                 playerControlView.hide();
+            }
+            // EITB-2119: en un corte, la posición es la del anuncio, y JS la tomaría por un salto del contenido.
+            if (midrolls != null && isPlayingAd()) {
+                return;
             }
             long bufferedDuration = player.getBufferedPercentage() * player.getDuration() / 100;
             long duration = player.getDuration();
@@ -448,8 +462,8 @@ public class ReactExoplayerView extends FrameLayout implements
                 // Player en STATE_READY/BUFFERING: el ImaAdsLoader perdió el contexto de su
                 // AdDisplayContainer por destrucción del surface en background. Reconectar.
                 DebugLog.d(TAG, "onHostResume: ad was active in background, reconnecting ImaAdsLoader to restore surface context");
-                adsLoader.setPlayer(null);
-                adsLoader.setPlayer(player);
+                currentAdsLoader().setPlayer(null);
+                currentAdsLoader().setPlayer(player);
             }
             setPlayWhenReady(!isPaused);
         }
@@ -1113,6 +1127,7 @@ public class ReactExoplayerView extends FrameLayout implements
         if (adLanguage != null && !adLanguage.isEmpty()) {
             imaSdkSettings.setLanguage(adLanguage);
         }
+        imaSdkSettings.setAutoPlayAdBreaks(!controlAdBreaks);
 
         ImaAdsLoader.Builder adsLoaderBuilder = new ImaAdsLoader
                 .Builder(themedReactContext)
@@ -1120,7 +1135,7 @@ public class ReactExoplayerView extends FrameLayout implements
                 .setAdErrorListener(this)
                 .setImaSdkSettings(imaSdkSettings)
                 // Prioritize MP4 format for better compatibility
-                .setAdMediaMimeTypes(java.util.Collections.singletonList(MimeTypes.VIDEO_MP4));
+                .setAdMediaMimeTypes(Collections.singletonList(MimeTypes.VIDEO_MP4));
         // PLAYER-584: solo si la app los fija; si no, los de IMA
         if (adVastLoadTimeoutMs > 0) {
             adsLoaderBuilder.setVastLoadTimeoutMs(adVastLoadTimeoutMs);
@@ -1128,14 +1143,29 @@ public class ReactExoplayerView extends FrameLayout implements
         if (adMediaLoadTimeoutMs > 0) {
             adsLoaderBuilder.setMediaLoadTimeoutMs(adMediaLoadTimeoutMs);
         }
+        if (hideAdLabel) {
+            // EITB-2119: la app pinta su rótulo; IMA conserva «Más información» y «Saltar».
+            adsLoaderBuilder.setAdUiElements(Collections.emptySet());
+        }
+        if (controlAdBreaks) {
+            MidrollImaFactory.install(adsLoaderBuilder, (cuePoints, startBreak) -> {
+                if (midrolls != null) {
+                    midrolls.onAdsManager(cuePoints, startBreak);
+                }
+            });
+        }
         adsLoader = adsLoaderBuilder.build();
+        midrolls = controlAdBreaks && adsLoader != null ? new MidrollController(adsLoader, this) : null;
+        if (midrolls != null) {
+            midrolls.setSkipMidrolls(skipMidrolls);
+        }
         DefaultMediaSourceFactory mediaSourceFactory = new DefaultMediaSourceFactory(mediaDataSourceFactory);
         if (useCache) {
             mediaSourceFactory.setDataSourceFactory(RNVSimpleCache.INSTANCE.getCacheFactory(buildHttpDataSourceFactory(true)));
         }
 
         if (adsLoader != null) {
-            mediaSourceFactory.setLocalAdInsertionComponents(unusedAdTagUri -> adsLoader, exoPlayerView);
+            mediaSourceFactory.setLocalAdInsertionComponents(unusedAdTagUri -> currentAdsLoader(), exoPlayerView);
         }
 
         // Dani - Modify the Builder when playing offline
@@ -1172,7 +1202,7 @@ public class ReactExoplayerView extends FrameLayout implements
         player.setVolume(muted ? 0.f : audioVolume * 1);
         exoPlayerView.setPlayer(player);
         if (adsLoader != null) {
-            adsLoader.setPlayer(player);
+            currentAdsLoader().setPlayer(player);
         }
         audioBecomingNoisyReceiver.setListener(self);
         bandwidthMeter.addEventListener(new Handler(), self);
@@ -1342,15 +1372,18 @@ public class ReactExoplayerView extends FrameLayout implements
             return;
         }
         MediaSource mediaSourceWithAds = null;
+        Object adsId = null;
         if (adTagUrl != null && adsLoader != null) {
+            adsId = ImmutableList.of(source.getUri(), adTagUrl);
             DefaultMediaSourceFactory mediaSourceFactory = new DefaultMediaSourceFactory(mediaDataSourceFactory)
-                    .setLocalAdInsertionComponents(unusedAdTagUri -> adsLoader, exoPlayerView);
+                    .setLocalAdInsertionComponents(unusedAdTagUri -> currentAdsLoader(), exoPlayerView);
             DataSpec adTagDataSpec = new DataSpec(adTagUrl);
-            mediaSourceWithAds = new AdsMediaSource(videoSource, adTagDataSpec, ImmutableList.of(source.getUri(), adTagUrl), mediaSourceFactory, adsLoader, exoPlayerView);
+            mediaSourceWithAds = new AdsMediaSource(videoSource, adTagDataSpec, adsId, mediaSourceFactory, currentAdsLoader(), exoPlayerView);
         } else {
             if (adTagUrl == null && adsLoader != null) {
-                adsLoader.release();
+                currentAdsLoader().release();
                 adsLoader = null;
+                midrolls = null;
             }
         }
         MediaSource mediaSource;
@@ -1383,7 +1416,15 @@ public class ReactExoplayerView extends FrameLayout implements
         }
 
         boolean haveResumePosition = resumeWindow != C.INDEX_UNSET;
-        if (haveResumePosition) {
+        if (midrolls != null) {
+            midrolls.prepare(adsId, haveResumePosition ? resumePosition : source.getStartPositionMs(),
+                    haveResumePosition ? midrollTimeline : null);
+            midrollTimeline = midrolls.getTimeline();
+        }
+        if (haveResumePosition && midrolls != null && player.isPlayingAd()) {
+            // EITB-2119: ExoPlayer no salta mientras suena un anuncio, y el contenido volvería a empezar.
+            player.setMediaSource(mediaSource, resumePosition);
+        } else if (haveResumePosition) {
             player.seekTo(resumeWindow, resumePosition);
             player.setMediaSource(mediaSource, false);
         } else if (source.getStartPositionMs() > 0) {
@@ -1704,7 +1745,7 @@ public class ReactExoplayerView extends FrameLayout implements
     private void releasePlayer() {
         if (player != null) {
             if (adsLoader != null) {
-                adsLoader.setPlayer(null);
+                currentAdsLoader().setPlayer(null);
             }
  
             // Unconditional: this method releases the player a few lines below, so
@@ -1732,9 +1773,10 @@ public class ReactExoplayerView extends FrameLayout implements
         }
 
         if (adsLoader != null) {
-            adsLoader.release();
+            currentAdsLoader().release();
         }
         adsLoader = null;
+        midrolls = null;
         isAdCurrentlyActive = false;
         progressHandler.removeMessages(SHOW_PROGRESS);
         audioBecomingNoisyReceiver.removeListener();
@@ -1863,7 +1905,8 @@ public class ReactExoplayerView extends FrameLayout implements
 
     private void updateResumePosition() {
         resumeWindow = player.getCurrentMediaItemIndex();
-        resumePosition = player.isCurrentMediaItemSeekable() ? Math.max(0, player.getCurrentPosition())
+        // En un anuncio, getCurrentPosition() es la del anuncio: el contenido volvería a empezar (EITB-2119).
+        resumePosition = player.isCurrentMediaItemSeekable() ? Math.max(0, player.getContentPosition())
                 : C.TIME_UNSET;
     }
 
@@ -2447,6 +2490,37 @@ public class ReactExoplayerView extends FrameLayout implements
         adLanguage = language;
     }
 
+    public void setControlAdBreaks(final boolean control) {
+        controlAdBreaks = control;
+    }
+
+    public void setSkipMidrolls(final boolean skip) {
+        skipMidrolls = skip;
+        if (midrolls != null) {
+            midrolls.setSkipMidrolls(skip);
+        }
+    }
+
+    public void setHideAdLabel(final boolean hide) {
+        hideAdLabel = hide;
+    }
+
+    /** El que va entre ExoPlayer e IMA. Solo se llama con {@link #adsLoader} creado. */
+    private AdsLoader currentAdsLoader() {
+        return midrolls != null ? midrolls : adsLoader;
+    }
+
+    @Override
+    public void onCuePoints(List<Float> cuePoints) {
+        eventEmitter.receiveAdEvent("AD_CUE_POINTS", Collections.singletonMap("cuePoints", TextUtils.join(",", cuePoints)));
+    }
+
+    @Override
+    public void onBreakDropped(long cueUs) {
+        eventEmitter.receiveAdEvent("AD_BREAK_DROPPED",
+                Collections.singletonMap("timeOffset", String.valueOf(cueUs / (double) C.MICROS_PER_SECOND)));
+    }
+
     public void setAdVastLoadTimeoutMs(final int timeoutMs) {
         adVastLoadTimeoutMs = timeoutMs;
     }
@@ -2765,7 +2839,14 @@ public class ReactExoplayerView extends FrameLayout implements
     }
 
     public void seekTo(long positionMs) {
-        if (player != null) {
+        seekTo(positionMs, MidrollController.NO_CUE);
+    }
+
+    /** @param adBreakUs con {@code controlAdBreaks}, el corte que suena con el salto (EITB-2119). */
+    public void seekTo(long positionMs, long adBreakUs) {
+        if (midrolls != null) {
+            midrolls.seek(positionMs, adBreakUs);
+        } else if (player != null) {
             player.seekTo(positionMs);
         }
     }
@@ -3147,6 +3228,9 @@ public class ReactExoplayerView extends FrameLayout implements
         if (adEvent.getType() == AdEvent.AdEventType.CONTENT_RESUME_REQUESTED) {
             videoLoaded();
         }
+        if (midrolls != null) {
+            midrolls.onAdEvent(adEvent);
+        }
     }
 
     @Override
@@ -3168,6 +3252,9 @@ public class ReactExoplayerView extends FrameLayout implements
                 String.valueOf(error.getErrorCode()),
                 String.valueOf(error.getErrorCodeNumber()),
                 String.valueOf(error.getErrorType()));
+        if (midrolls != null) {
+            midrolls.onAdError();
+        }
     }
 
     public void setControlsStyles(ControlsConfig controlsStyles) {

@@ -30,3 +30,12 @@ export function showsExternalPoster(state: {
 		state.isExternalPlaybackActive && !(state.isPlayingAd && !!state.skipAdsOnExternalPlayback)
 	);
 }
+
+/**
+ * Un `onLoad` que llega con el corte sin cerrar. En Android el nativo solo avisa de la carga del contenido, y tras un
+ * pre-roll el aviso puede adelantarse unos milisegundos al `CONTENT_RESUME_REQUESTED` de IMA: si se descarta, el menú
+ * de audio y subtítulos se queda vacío. En iOS puede ser la carga del propio anuncio.
+ */
+export function loadDuringAdIsContent(platform: string, sourceType: string | null): boolean {
+	return platform === "android" && sourceType === "content";
+}

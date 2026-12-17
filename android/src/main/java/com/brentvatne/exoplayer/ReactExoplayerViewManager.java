@@ -42,6 +42,9 @@ public class ReactExoplayerViewManager extends ViewGroupManager<ReactExoplayerVi
     private static final String PROP_SRC = "src";
     private static final String PROP_AD_TAG_URL = "adTagUrl";
     private static final String PROP_AD_LANGUAGE = "adLanguage";
+    private static final String PROP_CONTROL_AD_BREAKS = "controlAdBreaks";
+    private static final String PROP_SKIP_MIDROLLS = "skipMidrolls";
+    private static final String PROP_HIDE_AD_LABEL = "hideAdLabel";
     private static final String PROP_AD_VAST_LOAD_TIMEOUT_MS = "adVastLoadTimeoutMs";
     private static final String PROP_AD_MEDIA_LOAD_TIMEOUT_MS = "adMediaLoadTimeoutMs";
     private static final String PROP_DRM = "drm";
@@ -186,6 +189,21 @@ public class ReactExoplayerViewManager extends ViewGroupManager<ReactExoplayerVi
     @ReactProp(name = PROP_AD_LANGUAGE)
     public void setAdLanguage(final ReactExoplayerView videoView, final String language) {
         videoView.setAdLanguage(TextUtils.isEmpty(language) ? null : language);
+    }
+
+    @ReactProp(name = PROP_CONTROL_AD_BREAKS, defaultBoolean = false)
+    public void setControlAdBreaks(final ReactExoplayerView videoView, final boolean control) {
+        videoView.setControlAdBreaks(control);
+    }
+
+    @ReactProp(name = PROP_SKIP_MIDROLLS, defaultBoolean = false)
+    public void setSkipMidrolls(final ReactExoplayerView videoView, final boolean skip) {
+        videoView.setSkipMidrolls(skip);
+    }
+
+    @ReactProp(name = PROP_HIDE_AD_LABEL, defaultBoolean = false)
+    public void setHideAdLabel(final ReactExoplayerView videoView, final boolean hide) {
+        videoView.setHideAdLabel(hide);
     }
 
     // PLAYER-584: tiempos de IMA en ms; 0 (o sin la prop) = el de IMA

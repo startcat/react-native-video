@@ -46,7 +46,8 @@ export type VideoSaveData = {
 };
 
 export interface VideoRef {
-	seek: (time: number, tolerance?: number) => void;
+	/** `adBreak` (Android, with `controlAdBreaks`): content seconds of the ad break this seek plays; -1 for none. */
+	seek: (time: number, tolerance?: number, adBreak?: number) => void;
 	resume: () => void;
 	pause: () => void;
 	presentFullscreenPlayer: () => void;
@@ -55,6 +56,8 @@ export interface VideoRef {
 	save: (options: object) => Promise<VideoSaveData>;
 	setVolume: (volume: number) => void;
 	getCurrentPosition: () => Promise<number>;
+	/** iOS, with `controlAdBreaks`: whether the break IMA has just offered (AD_BREAK_READY) plays. */
+	resolveAdBreak: (play: boolean) => void;
 }
 
 const Video = forwardRef<VideoRef, ReactVideoProps>(
@@ -249,7 +252,7 @@ const Video = forwardRef<VideoRef, ReactVideoProps>(
 			};
 		}, [selectedVideoTrack]);
 
-		const seek = useCallback(async (time: number, tolerance?: number) => {
+		const seek = useCallback(async (time: number, tolerance?: number, adBreak?: number) => {
 			if (isNaN(time) || time === null) {
 				throw new Error("Specified time is not a number: '" + time + "'");
 			}
@@ -264,6 +267,7 @@ const Video = forwardRef<VideoRef, ReactVideoProps>(
 					{
 						time,
 						tolerance: tolerance || 0,
+						...(adBreak !== undefined ? { adBreak } : {}),
 					},
 					getReactTag(nativeRef)
 				);
@@ -313,6 +317,11 @@ const Video = forwardRef<VideoRef, ReactVideoProps>(
 
 		const getCurrentPosition = useCallback(() => {
 			return VideoManager.getCurrentPosition(getReactTag(nativeRef));
+		}, []);
+
+		const resolveAdBreak = useCallback((play: boolean) => {
+			// Android does not have it: there, the seek says which break plays.
+			VideoManager.resolveAdBreak?.(play, getReactTag(nativeRef));
 		}, []);
 
 		const onVideoLoadStart = useCallback(
@@ -492,6 +501,7 @@ const Video = forwardRef<VideoRef, ReactVideoProps>(
 				restoreUserInterfaceForPictureInPictureStopCompleted,
 				setVolume,
 				getCurrentPosition,
+				resolveAdBreak,
 			}),
 			[
 				seek,
@@ -503,6 +513,7 @@ const Video = forwardRef<VideoRef, ReactVideoProps>(
 				restoreUserInterfaceForPictureInPictureStopCompleted,
 				setVolume,
 				getCurrentPosition,
+				resolveAdBreak,
 			]
 		);
 

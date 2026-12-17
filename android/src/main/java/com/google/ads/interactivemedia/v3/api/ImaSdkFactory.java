@@ -38,5 +38,10 @@ public class ImaSdkFactory {
         public void setLanguage(String language) {
             // no-op: IMA deshabilitado
         }
+
+        @Override
+        public void setAutoPlayAdBreaks(boolean autoPlayAdBreaks) {
+            // no-op: IMA deshabilitado
+        }
     }
 }

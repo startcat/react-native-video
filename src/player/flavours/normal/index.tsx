@@ -66,6 +66,8 @@ import {
 	VODProgressManagerClass,
 } from "../../core/progress";
 
+import { nextAdOverlayState, type AdOverlayState } from "../../features/ads/adOverlay";
+import { useMidrolls } from "../../features/ads/midrolls";
 import { ComponentLogger } from "../../features/logger";
 
 import { useVideoAnalytics } from "../../core/events/hooks/useVideoAnalytics";
@@ -77,7 +79,7 @@ import {
 	shouldReplaceVodDurationOnLoad,
 	type VodDurationOrigin,
 } from "./vodDurationPolicy";
-import { opensAdBreak, showsExternalPoster } from "./adBreakPolicy";
+import { loadDuringAdIsContent, opensAdBreak, showsExternalPoster } from "./adBreakPolicy";
 import { resolveVideoQuality } from "./videoQualityPolicy";
 import { scheduleProgressStateUpdate, updateProgressState } from "./progressStatePolicy";
 import { shouldArmInitialGoToLive, shouldCancelInitialGoToLiveOnLoad } from "./dvrStartPolicy";
@@ -97,6 +99,12 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 
 	const [isPlayingAd, setIsPlayingAd] = useState<boolean>(false);
 	const isPlayingAdRef = useRef<boolean>(false);
+	// EITB-2119: lo que enseña components.adOverlay. Sin él, no se toca.
+	const [adOverlayState, setAdOverlayState] = useState<AdOverlayState | null>(null);
+	const AdOverlay = props.components?.adOverlay;
+	const getSeekAdBreakRef = useRef<(time: number) => number | undefined>(() => undefined);
+	const onChangeCommonDataRef = useRef(props.events?.onChangeCommonData);
+	onChangeCommonDataRef.current = props.events?.onChangeCommonData;
 	const hasAdFinishedRef = useRef<boolean>(false);
 	const postAdTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const postAdSeekDoneRef = useRef<boolean>(false);
@@ -1000,7 +1008,16 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 		try {
 			currentLogger.current?.debug(`handleOnSeekRequest: ${playerTime}`);
 			phaseManagerRef.current.transition(PlaybackPhase.SEEKING, "onSeekRequest");
-			refVideoPlayer.current?.seek(playerTime);
+			const adBreak = getSeekAdBreakRef.current(playerTime);
+			refVideoPlayer.current?.seek(playerTime, undefined, adBreak);
+			// EITB-2119: el corte empieza en el mismo salto y, hasta que acaba, no llega ningún progreso del
+			// destino. Sin este aviso, un error durante el anuncio devolvía a la app a antes del salto.
+			if (adBreak !== undefined && adBreak >= 0) {
+				onChangeCommonDataRef.current?.({
+					time: playerTime,
+					duration: vodProgressManagerRef.current?.duration || 0,
+				});
+			}
 		} catch (error: any) {
 			currentLogger.current?.error(`handleOnSeekRequest failed: ${error?.message}`);
 			handleOnInternalError(handleErrorException(error, "PLAYER_SEEK_FAILED"));
@@ -1723,6 +1740,12 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 			currentLogger.current?.info(
 				`handleOnLoad - Ignoring during ad playback (duration: ${e.duration}s, tracks would be from ad)`
 			);
+			// Las pistas se guardan: ensureContentLoaded hace el menú con ellas cuando acaba el anuncio.
+			if (loadDuringAdIsContent(Platform.OS, currentSourceType.current)) {
+				cachedAudioTracksRef.current = e.audioTracks ?? [];
+				cachedTextTracksRef.current = e.textTracks ?? [];
+				cachedVideoTracksRef.current = e.videoTracks ?? [];
+			}
 			return;
 		}
 
@@ -2173,6 +2196,8 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 					});
 				}
 
+				onMidrollContentTime(e.currentTime, speedRate);
+
 				// Track last content position for post-ad restore (iOS)
 				// Guard: don't overwrite a meaningful position (e.g. set from handleOnLoad at startPosition)
 				// with a near-zero value from an early progress event before the seek completes.
@@ -2293,11 +2318,39 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 		}
 	};
 
+	const getContentKey = useCallback(() => sourceRef.current?.playerSource?.uri, []);
+	const getContentStartPosition = useCallback(
+		() => (sourceRef.current?.playerSource?.startPosition ?? 0) / 1000,
+		[]
+	);
+	const resolveAdBreak = useCallback((play: boolean) => {
+		refVideoPlayer.current?.resolveAdBreak(play);
+	}, []);
+	const {
+		controlAdBreaks,
+		skipMidrolls,
+		midrollMarks,
+		onAdEvent: onMidrollAdEvent,
+		onContentTime: onMidrollContentTime,
+		getSeekAdBreak,
+		onContentEnd,
+	} = useMidrolls({
+		midrolls: props.playerAds?.midrolls,
+		getContentKey,
+		getStartPosition: getContentStartPosition,
+		resolveAdBreak,
+	});
+	getSeekAdBreakRef.current = getSeekAdBreak;
+
 	const handleOnReceiveAdEvent = (e: OnReceiveAdEventData) => {
 		currentLogger.current?.debug(`[ADS] onReceiveAdEvent: ${e.event}`, {
 			event: e.event,
 			data: e.data,
 		});
+		onMidrollAdEvent(e);
+		if (AdOverlay) {
+			setAdOverlayState(state => nextAdOverlayState(state, e));
+		}
 		// PLAYER-592: el corte empieza en CONTENT_PAUSE_REQUESTED, no en STARTED. Entre los dos,
 		// Android ya está en el anuncio y sus ticks (seekableDuration del anuncio, currentTime ≈ 0)
 		// pasaban por el contenido. La guarda va desde la pausa; el resto, desde AD_BREAK_STARTED/STARTED.
@@ -2315,9 +2368,6 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 			setIsPlayingAd(true);
 			// Deshabilitar subtítulos durante anuncios para evitar mostrarlos sobre el ad
 			setSelectedTextTrack({ type: SelectedTrackType.DISABLED });
-			// Notificar cambio de estado de anuncios
-			props.events?.onChangeCommonData?.({ isPlayingAd: true });
-			props.events?.onAdPlayingChange?.(true);
 			// PLAYER-587: el postroll (podIndex -1 o timeOffset negativo) llega con el contenido
 			// acabado. Su posición (el final) no se restaura: tras volver atrás o repetir, el
 			// restore post-anuncio de handleOnProgress mandaba el reproductor otra vez al final.
@@ -2325,12 +2375,19 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 			const isPostrollAd =
 				Number(adPod?.podIndex) === -1 ||
 				(adPod?.timeOffset != null && Number(adPod.timeOffset) < 0);
-			if (isPostrollAd) {
+			// EITB-2119: un mid-roll no recarga el contenido, que sigue en su sitio. Restaurar la última posición
+			// conocida desharía un salto hacia atrás: puede ser la de antes del salto.
+			const isMidrollAd = controlAdBreaks && Number(adPod?.timeOffset) > 0;
+			// Notificar cambio de estado de anuncios
+			props.events?.onChangeCommonData?.({ isPlayingAd: true, isMidroll: isMidrollAd });
+			props.events?.onAdPlayingChange?.(true);
+			if (isPostrollAd || isMidrollAd) {
 				preAdContentPositionRef.current = -1;
 			}
 			// Save VOD content position before ad takes over (iOS only)
 			if (
 				!isPostrollAd &&
+				!isMidrollAd &&
 				Platform.OS === "ios" &&
 				!sourceRef.current?.isLive &&
 				!sourceRef.current?.isDVR
@@ -2557,7 +2614,19 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 		paused,
 		refVideoPlayer,
 		setPaused,
+		// EITB-2119: con los cortes en JS, el mando del sistema tampoco salta el anuncio.
+		canSeek: () => !(controlAdBreaks && isPlayingAdRef.current),
 	});
+
+	const handleOnContentEnd = (...args: unknown[]) => {
+		const run = () => combineEventHandlers(handleOnEnd, videoEvents.onEnd)(...args);
+		// El tudum no lleva anuncios: su final no espera a ninguno.
+		if (currentSourceType.current === "tudum") {
+			run();
+		} else {
+			onContentEnd(run);
+		}
+	};
 
 	/*
 	 *  Render
@@ -2609,6 +2678,9 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 						adVastLoadTimeoutMs={toAdTimeoutMs(props?.playerAds?.vastLoadTimeoutMs)}
 						adMediaLoadTimeoutMs={toAdTimeoutMs(props?.playerAds?.mediaLoadTimeoutMs)}
 						skipAdsOnExternalPlayback={props?.playerAds?.skipOnExternalPlayback}
+						controlAdBreaks={controlAdBreaks}
+						skipMidrolls={skipMidrolls}
+						hideAdLabel={!!AdOverlay}
 						allowsExternalPlayback={true}
 						//volume={10}
 						controls={false}
@@ -2675,7 +2747,7 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 								nowPlayingEvents.onProgress
 							)
 						)}
-						onEnd={combineEventHandlers(handleOnEnd, videoEvents.onEnd)}
+						onEnd={handleOnContentEnd}
 						onError={combineEventHandlers(handleOnVideoError, videoEvents.onError)}
 						onReadyForDisplay={combineEventHandlers(
 							handleOnReadyForDisplay,
@@ -2730,6 +2802,12 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 				</Suspense>
 			) : null}
 
+			{AdOverlay && isPlayingAd && adOverlayState && !isPipActive ? (
+				<View style={styles.adOverlay} pointerEvents="none">
+					<AdOverlay {...adOverlayState} />
+				</View>
+			) : null}
+
 			{!isPlayingAd && !tudumRef.current?.isPlaying && !isPipActive ? (
 				<Overlay
 					preloading={isBuffering}
@@ -2758,7 +2836,10 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 						isLive: sourceRef.current?.isLive,
 						isPaused: paused,
 						isMuted: muted,
-						sliderValues: sliderValues,
+						sliderValues:
+							sliderValues && midrollMarks.length
+								? { ...sliderValues, midrollMarks }
+								: sliderValues,
 						liveValues:
 							dvrPlaybackType !== undefined
 								? {

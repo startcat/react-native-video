@@ -93,6 +93,7 @@ type SelectedVideoTrack = Readonly<{
 export type Seek = Readonly<{
 	time: Float;
 	tolerance?: Float;
+	adBreak?: Float;
 }>;
 
 type BufferConfigLive = Readonly<{
@@ -323,6 +324,9 @@ export interface VideoNativeProps extends ViewProps {
 	adVastLoadTimeoutMs?: Int32;
 	adMediaLoadTimeoutMs?: Int32;
 	skipAdsOnExternalPlayback?: boolean; // ios, false
+	controlAdBreaks?: boolean; // false
+	skipMidrolls?: boolean; // Android, false
+	hideAdLabel?: boolean; // false
 	allowsExternalPlayback?: boolean; // ios, true
 	maxBitRate?: Float;
 	resizeMode?: WithDefault<string, "none">;
@@ -412,6 +416,7 @@ export interface VideoManagerType {
 	setPlayerPauseState: (paused: boolean, reactTag: number) => Promise<void>;
 	setVolume: (volume: number, reactTag: number) => Promise<void>;
 	getCurrentPosition: (reactTag: number) => Promise<number>;
+	resolveAdBreak?: (play: boolean, reactTag: number) => Promise<void>;
 }
 
 export interface VideoDecoderPropertiesType {

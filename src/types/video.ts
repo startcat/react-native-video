@@ -202,6 +202,9 @@ export interface ReactVideoProps extends ReactVideoEvents, ViewProps {
 	adVastLoadTimeoutMs?: number; // IMA VAST load timeout in ms (ad tag request and wrappers). 0 or omitted: IMA default.
 	adMediaLoadTimeoutMs?: number; // IMA ad media file load timeout in ms. 0 or omitted: IMA default (8 s).
 	skipAdsOnExternalPlayback?: boolean; // iOS: discard IMA ad breaks while AirPlay is active. Default false.
+	controlAdBreaks?: boolean; // JS decides which VMAP breaks play: `resolveAdBreak` on iOS, `seek` on Android. Default false.
+	skipMidrolls?: boolean; // Android, with `controlAdBreaks`: no mid-roll plays. On iOS, answer AD_BREAK_READY. Default false.
+	hideAdLabel?: boolean; // IMA does not draw its "Ad 1 of 2 (0:08)" label; "Learn more" and "Skip" stay. Default false.
 	audioOutput?: AudioOutput; // Mobile
 	automaticallyWaitsToMinimizeStalling?: boolean; // iOS
 	bufferConfig?: BufferConfig; // Android

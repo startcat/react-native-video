@@ -44,6 +44,16 @@ class RCTVideoManager: RCTViewManager {
         })
     }
 
+    /// EITB-2119: respuesta de JS al corte que ha ofrecido IMA (AD_BREAK_READY).
+    @objc(resolveAdBreak:reactTag:)
+    func resolveAdBreak(play: NSNumber, reactTag: NSNumber) {
+        performOnVideoView(withReactTag: reactTag, callback: { videoView in
+            #if RNUSE_GOOGLE_IMA
+                videoView?.resolveAdBreak(play: play.boolValue)
+            #endif
+        })
+    }
+
     @objc(dismissFullscreenPlayer:)
     func dismissFullscreenPlayer(_ reactTag: NSNumber) {
         performOnVideoView(withReactTag: reactTag, callback: { videoView in
