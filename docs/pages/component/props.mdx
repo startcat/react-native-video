@@ -146,6 +146,12 @@ To provide a custom chapter source for tvOS. This prop takes an array of objects
 
 When playing an HLS live stream with a `EXT-X-PROGRAM-DATE-TIME` tag configured, then this property will contain the epoch value in msec.
 
+### `controlAdBreaks`
+
+<PlatformsList types={['Android', 'iOS']} />
+
+JS decides which breaks of a VMAP play, instead of IMA. Default **false**. See [which ad breaks play](/component/ads#which-ad-breaks-play-vmap).
+
 ### `controls`
 
 <PlatformsList types={['Android', 'iOS', 'visionOS']} />
@@ -327,6 +333,12 @@ source={{
   }
 }}
 ```
+
+### `hideAdLabel`
+
+<PlatformsList types={['Android', 'iOS']} />
+
+IMA does not draw its "Ad 1 of 2 (0:08)" label, so the app can draw its own. "Learn more" and "Skip" stay. Default **false**.
 
 ### `hideShutterView`
 
@@ -656,6 +668,12 @@ shutterColor = 'transparent';
 ```
 
 - black (default)
+
+### `skipMidrolls`
+
+<PlatformsList types={['Android']} />
+
+With [`controlAdBreaks`](#controladbreaks), no mid-roll plays. On iOS, answer `AD_BREAK_READY` with `resolveAdBreak(false)`. Default **false**.
 
 ### `source`
 

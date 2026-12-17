@@ -53,6 +53,29 @@ On Android they are read when the ads loader is created, which happens together 
 
 IMA plays ads in its own player. When an ad ends with the content on an Apple TV, the Apple TV closes the connection and the content goes back to the device. With `skipAdsOnExternalPlayback`, every ad break is discarded while the output route is AirPlay and the content stays on the TV. It is checked for each break, a discarded break emits no ad events, and an AirPlay speaker also counts. It is off by default and does nothing on Android. An ad that is already playing when the Apple TV connects ends on the device, and then the content goes on on the TV.
 
+### Which ad breaks play (VMAP)
+
+By default IMA plays the breaks of a VMAP on its own: the last one before the position, and the earlier ones are lost. With `controlAdBreaks`, JS decides. A plain VAST is not affected.
+
+`onReceiveAdEvent` brings two events of our own:
+
+- `AD_CUE_POINTS`, once per ad request: `cuePoints` in content seconds (`0` pre-roll, `-1` post-roll). An array on iOS and a comma-separated string on Android.
+- `AD_BREAK_DROPPED`: IMA offered the break at `timeOffset` (s), it was not played and it will not be offered again.
+
+Each platform asks at a different moment:
+
+| | iOS | Android |
+| --- | --- | --- |
+| When JS decides | IMA offers a break with `AD_BREAK_READY` (`timeOffset`, `contentTime`) and waits for `videoRef.resolveAdBreak(play)` | In the seek: `videoRef.seek(time, tolerance, adBreak)`, with the cue point that plays, or `-1` for none |
+| A break reached by playing | Also offered | Plays, unless `skipMidrolls` is set |
+| A seek during a break | The content moves under the ad | Waits for the break to end, and plays no other one |
+
+Rules that hold on both: no mid-roll at or before the start position, the pre-roll plays when resuming, and a break that has played does not play again. After the post-roll IMA plays no more breaks.
+
+`hideAdLabel` removes IMA's "Ad 1 of 2 (0:08)" label so the app can draw its own. "Learn more" and "Skip" are always IMA's.
+
+On Android these three props are read when the ads loader is created, except `skipMidrolls`, which can change at any time. The adapter to media3 is `MidrollImaFactory`, in media3's own package because `ImaAdsLoader.Builder.setImaFactory` is package-private: check it when media3 is updated.
+
 ### With the `Player` component
 
 The `Player` component takes the same options in `playerAds`:
@@ -65,11 +88,22 @@ The `Player` component takes the same options in `playerAds`:
     vastLoadTimeoutMs: 5000, // → adVastLoadTimeoutMs
     mediaLoadTimeoutMs: 5000, // → adMediaLoadTimeoutMs
     skipOnExternalPlayback: true, // → skipAdsOnExternalPlayback (iOS)
+    midrolls: { allowed: true }, // → controlAdBreaks, with the rules below
   }}
+  components={{ adOverlay: MyAdLabel }} // → hideAdLabel
 />
 ```
 
-Only finite values greater than 0 are passed on, rounded to whole milliseconds. They apply to local playback only; cast flavours ignore them.
+Only finite timeouts greater than 0 are passed on, rounded to whole milliseconds. All of them apply to local playback only; cast flavours ignore them.
+
+With `midrolls`, the `Player` applies these rules (the ones of the EITB web player):
+
+- After a forward seek, only the last break crossed plays. The others stay pending.
+- After a backward seek no break plays, except the last pending one before the new position when there is none to reach in the next 60 seconds.
+- Two seeks in a row play one break at most.
+- `allowed: false` (live, short contents) drops every mid-roll but keeps the pre-roll and the post-roll.
+
+The pending breaks are in `midrollMarks` (s), in the props of `components.sliderVOD`. `components.adOverlay` is drawn over every local ad, pre-roll and post-roll included, with `position`, `total` and `remainingSeconds`; any of them can be missing. It takes no touches. `events.onEnd` waits for the post-roll. Without `midrolls`, IMA plays the breaks on its own, as before.
 
 > NOTE: Video ads cannot start when you are using the PIP on iOS (more info available at [Google IMA SDK Docs](https://developers.google.com/interactive-media-ads/docs/sdks/ios/client-side/picture_in_picture?hl=en#starting_ads)). If you are using custom controls, you must hide your PIP button when you receive the ```STARTED``` event from ```onReceiveAdEvent``` and show it again when you receive the ```ALL_ADS_COMPLETED``` event.
 
