@@ -118,3 +118,28 @@ describe("MidrollSession: marcas de la barra", () => {
 		expect(session.getMarks()).toEqual([]);
 	});
 });
+
+describe("MidrollSession: dos saltos antes de que arranque el corte del primero", () => {
+	it("iOS: suena el del primero y, al acabar, no se encadena el del segundo", () => {
+		const { session } = makeSession();
+		play(session, 0, 3);
+		session.onContentTime(2700);
+		expect(session.onBreakReady(2400, 2700)).toBe(true);
+		session.onContentTime(3660);
+		session.onBreakStarted(2400);
+		expect(session.onBreakReady(3600, 3660)).toBe(false);
+	});
+
+	it("Android: un «+10 s» de después no devuelve el corte del segundo", () => {
+		const { session } = makeSession();
+		play(session, 0, 3);
+		expect(session.planSeek(2700)).toBe(2400);
+		session.onBreakOffered(2400);
+		session.planSeek(3660);
+		session.onBreakStarted(2400);
+		session.onBreakEnded();
+		play(session, 3660, 3720);
+		expect(session.planSeek(3730)).toBeNull();
+		expect(session.getMarks()).toEqual([1200, 3600]);
+	});
+});

@@ -3,8 +3,9 @@
  * de EITB (`ott/eitb/monorepo`, EITB-1940), con las reglas acordadas con el cliente: si aquí cambia
  * una regla, tiene que cambiar también allí. El algoritmo y sus tests son los mismos a propósito.
  *
- * El fork añade dos opciones, marcadas con «EITB-2119»; sin ellas se comporta como la web. El avance que cuenta
- * como salto depende de la velocidad, y dos avances seguidos no pierden el corte del primero.
+ * El fork añade tres opciones, marcadas con «EITB-2119»; sin ellas se comporta como la web. El avance que cuenta
+ * como salto depende de la velocidad, dos avances seguidos no pierden el corte del primero, y al sonar un corte se
+ * olvida el que ganó otro salto mientras el primero arrancaba.
  *
  * En un salto, IMA va a por el último corte sin ver antes del destino, en los dos sentidos, y un
  * corte descartado se da por gastado. Un corte suena cuando la reproducción llega a él, cuando es el
@@ -24,6 +25,11 @@ export type MidrollTrackerHooks = {
 	getSeekJumpSeconds?(): number;
 	/** A second forward seek that skips no cue keeps the break the first one earned; the web loses it (EITB-2119). */
 	keepsDueAcrossSeeks?: boolean;
+	/**
+	 * A break that starts drops the one a second seek earned while the first was loading; the web would play both in a
+	 * row (EITB-2119).
+	 */
+	clearsDueOnBreak?: boolean;
 	/** Playback went through cues for the first time: IMA is done with them, so their marks go. */
 	onCuesPassed?(): void;
 };
@@ -84,6 +90,9 @@ export class MidrollTracker {
 
 	/** The cue's break played: it never plays again, and until the content moves on no seek earns another one. */
 	public markPlayed(cue: number) {
+		if (this.hooks.clearsDueOnBreak) {
+			this.dueCues.clear();
+		}
 		this.dueCues.delete(cue);
 		this.playedCues.add(cue);
 		this.isTripBreakPlayed = true;

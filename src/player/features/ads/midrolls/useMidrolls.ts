@@ -80,6 +80,9 @@ export function useMidrolls({
 				case "AD_BREAK_DROPPED":
 				case "AD_BREAK_FETCH_ERROR":
 					session?.onBreakDropped(timeOffset);
+					if (timeOffset < 0) {
+						endGateRef.current.onAdsFinished();
+					}
 					break;
 				case "STARTED":
 					endGateRef.current.onAdStarted();
@@ -101,12 +104,14 @@ export function useMidrolls({
 	);
 
 	const onContentTime = useCallback((contentTime: number, rate?: number) => {
+		endGateRef.current.onPosition(contentTime);
 		sessionRef.current?.onContentTime(contentTime, rate);
 	}, []);
 
 	/** Corte (s) que suena con un salto a `time`, -1 si ninguno. `undefined` cuando no lo decide el salto. */
 	const getSeekAdBreak = useCallback(
 		(time: number): number | undefined => {
+			endGateRef.current.onPosition(time);
 			if (!isControlled || !DECIDES_ON_SEEK) {
 				return undefined;
 			}
@@ -120,9 +125,15 @@ export function useMidrolls({
 		(run: () => void) => {
 			const isPostrollPending =
 				isControlled && !DECIDES_ON_SEEK && !!sessionRef.current?.hasPostroll();
-			endGateRef.current.hold(run, isPostrollPending);
+			const contentKey = getContentKey();
+			endGateRef.current.hold(() => {
+				// Con otro contenido ya puesto, este fin no es el suyo.
+				if (getContentKey() === contentKey) {
+					run();
+				}
+			}, isPostrollPending);
 		},
-		[isControlled]
+		[getContentKey, isControlled]
 	);
 
 	return {

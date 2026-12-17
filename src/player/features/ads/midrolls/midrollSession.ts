@@ -42,6 +42,7 @@ export class MidrollSession {
 			isPlayable: cue => this.isPlayable(cue),
 			getSeekJumpSeconds: () => this.seekJumpSeconds(),
 			keepsDueAcrossSeeks: true,
+			clearsDueOnBreak: true,
 			onCuesPassed: () => this.publishMarks(),
 		});
 	}
