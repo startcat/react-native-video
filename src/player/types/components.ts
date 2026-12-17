@@ -27,6 +27,7 @@ interface CommonComponents {
 	/**
 	 * Drawn over a local IMA ad, without taking touches, instead of IMA's "Ad 1 of 2 (0:08)" label (EITB-2119).
 	 * "Learn more" and "Skip" are still IMA's.
+	 * Its container has no height, to cover nothing of the ad but the label: place it from the top.
 	 */
 	adOverlay?: FunctionComponent<AdOverlayProps>;
 	skipIntroButton?: FunctionComponent<TimeMarkExternalButtonProps>;

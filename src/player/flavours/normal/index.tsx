@@ -1,5 +1,5 @@
 import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { AppState, Platform, StyleSheet, View } from "react-native";
+import { AppState, Platform, View } from "react-native";
 
 // react-airplay@2 migró a TurboModuleRegistry.getEnforcing("NativeAirplay") al
 // cargar el módulo, lo que crashea en Android (AirPlay es iOS-only). Conditional
@@ -2797,7 +2797,7 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 			) : null}
 
 			{AdOverlay && isPlayingAd && adOverlayState && !isPipActive ? (
-				<View style={StyleSheet.absoluteFill} pointerEvents="none">
+				<View style={styles.adOverlay} pointerEvents="none">
 					<AdOverlay {...adOverlayState} />
 				</View>
 			) : null}

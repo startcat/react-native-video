@@ -103,7 +103,7 @@ With `midrolls`, the `Player` applies these rules (the ones of the EITB web play
 - Two seeks in a row play one break at most.
 - `allowed: false` (live, short contents) drops every mid-roll but keeps the pre-roll and the post-roll.
 
-The pending breaks are in `midrollMarks` (s), in the props of `components.sliderVOD`. `components.adOverlay` is drawn over every local ad, pre-roll and post-roll included, with `position`, `total` and `remainingSeconds`; any of them can be missing. It takes no touches. `events.onEnd` waits for the post-roll. Without `midrolls`, IMA plays the breaks on its own, as before.
+The pending breaks are in `midrollMarks` (s), in the props of `components.sliderVOD`. `components.adOverlay` is drawn over every local ad, pre-roll and post-roll included, with `position`, `total` and `remainingSeconds`; any of them can be missing. It takes no touches, and its container has no height: place it from the top (`position: "absolute"` with `top`), so that nothing but the label covers the ad. IMA counts any view over the ad, even a transparent one, as an obstruction when it measures viewability. `events.onEnd` waits for the post-roll. Without `midrolls`, IMA plays the breaks on its own, as before.
 
 > NOTE: Video ads cannot start when you are using the PIP on iOS (more info available at [Google IMA SDK Docs](https://developers.google.com/interactive-media-ads/docs/sdks/ios/client-side/picture_in_picture?hl=en#starting_ads)). If you are using custom controls, you must hide your PIP button when you receive the ```STARTED``` event from ```onReceiveAdEvent``` and show it again when you receive the ```ALL_ADS_COMPLETED``` event.
 

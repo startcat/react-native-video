@@ -31,4 +31,13 @@ export const styles = StyleSheet.create({
 	playerFullWidth: {
 		width: "100%",
 	},
+	// EITB-2119: sin alto, para no tapar el anuncio más que con el rótulo. IMA cuenta como obstrucción cualquier
+	// vista que haya encima, también una transparente.
+	adOverlay: {
+		position: "absolute",
+		top: 0,
+		left: 0,
+		right: 0,
+		height: 0,
+	},
 });
