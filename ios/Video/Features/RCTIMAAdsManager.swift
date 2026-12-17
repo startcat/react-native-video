@@ -18,6 +18,13 @@
         private var skippingAdBreak = false
         /* EITB-2119: content time (s) of the break IMA has offered and JS has not answered yet */
         private var offeredBreakOffset: Double?
+        /* EITB-2119: JS has accepted a break and IMA has not asked to pause the content for it yet */
+        private var startingBreak = false
+        /* EITB-2119: IMA has asked to resume the content before the pause of the break it offers */
+        private var resumedBeforePause = false
+        /* EITB-2119: ends a break that IMA resumes and never pauses the content for */
+        private var breakWithoutPause: DispatchWorkItem?
+        private static let breakPauseTimeout: TimeInterval = 4
 
         init(video: RCTVideo!, pipEnabled: @escaping () -> Bool) {
             _video = video
@@ -92,6 +99,7 @@
         }
 
         func releaseAds() {
+            settleBreakStart()
             guard let adsManager else { return }
             // Destroy AdsManager may be delayed for a few milliseconds
             // But what we want is it stopped producing sound immediately
@@ -229,6 +237,9 @@
             // Reset the flag when all ads are completed so next ad request works correctly
             if event.type == IMAAdEventType.ALL_ADS_COMPLETED {
                 adsManagerStarted = false
+                if breakWithoutPause != nil {
+                    finishAdBreak()
+                }
             }
 
             if _video.onReceiveAdEvent != nil {
@@ -301,6 +312,7 @@
 
             guard let _video else { return }
 
+            settleBreakStart()
             emitAdError(error)
             _video.keepAdPlayersOnDevice()
 
@@ -347,11 +359,36 @@
             offeredBreakOffset = nil
             if play {
                 adsManagerStarted = true
+                startingBreak = true
                 adsManager.start()
-            } else if timeOffset == 0 {
+                // La pausa puede llegar dentro de start().
+                if startingBreak, resumedBeforePause {
+                    waitForBreakPause()
+                }
+                return
+            }
+            settleBreakStart()
+            if timeOffset == 0 {
                 _video?.handleAdStartEvent(.adLoaded(timeOffset: 0, willStart: false))
                 _video?.releaseAdPlayhead()
             }
+        }
+
+        /// IMA a veces pide reanudar el contenido al ofrecer o arrancar un corte y, menos de un segundo después,
+        /// la pausa. No es su final: con el reloj suelto en ese momento, IMA cambiaba el pre-roll por el último
+        /// mid-roll antes del punto de inicio.
+        private func waitForBreakPause() {
+            breakWithoutPause?.cancel()
+            let finish = DispatchWorkItem { [weak self] in self?.finishAdBreak() }
+            breakWithoutPause = finish
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.breakPauseTimeout, execute: finish)
+        }
+
+        private func settleBreakStart() {
+            startingBreak = false
+            resumedBeforePause = false
+            breakWithoutPause?.cancel()
+            breakWithoutPause = nil
         }
 
         /// PLAYER-606: descarta el corte que IMA acaba de cargar. No se avisa a JS de su carga, y el
@@ -368,6 +405,7 @@
         }
 
         func adsManagerDidRequestContentPause(_ adsManager: IMAAdsManager) {
+            settleBreakStart()
             // PLAYER-606: AirPlay conectado entre la carga del corte y su hora. El contenido no se llega
             // a parar e IMA responde con la reanudación. Un VAST suelto empieza nada más cargar.
             skippingAdBreak = !adsManager.adCuePoints.isEmpty && _video?.shouldSkipAdBreak() == true
@@ -406,6 +444,18 @@
                 _video?.handleAdStartEvent(.contentResumeRequested)
                 return
             }
+            if startingBreak || offeredBreakOffset != nil {
+                resumedBeforePause = true
+                if startingBreak {
+                    waitForBreakPause()
+                }
+                return
+            }
+            finishAdBreak()
+        }
+
+        private func finishAdBreak() {
+            settleBreakStart()
             _video?.setAdPlaying(false)
             _video?.releaseAdPlayhead()
             // Restore content track criteria so the content AVPlayerItem gets correct tracks.
