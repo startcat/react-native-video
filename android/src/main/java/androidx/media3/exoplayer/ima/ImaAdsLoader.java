@@ -12,6 +12,7 @@ import androidx.media3.exoplayer.source.ads.AdsLoader;
 import androidx.media3.exoplayer.source.ads.AdsMediaSource;
 
 import java.io.IOException;
+import java.util.Set;
 
 public class ImaAdsLoader implements AdsLoader {
     public void setPlayer(ExoPlayer ignoredPlayer) {
@@ -57,6 +58,10 @@ public class ImaAdsLoader implements AdsLoader {
         }
 
         public Builder setAdMediaMimeTypes(Object ignoredMimeTypes) {
+            return this;
+        }
+
+        public Builder setAdUiElements(Set<?> ignoredUiElements) {
             return this;
         }
 

@@ -18,4 +18,6 @@ public interface ImaSdkSettings {
     String getLanguage();
 
     void setLanguage(String language);
+
+    void setAutoPlayAdBreaks(boolean autoPlayAdBreaks);
 }

@@ -125,7 +125,8 @@ android {
             java {
                 if (ExoplayerDependencies["useExoplayerIMA"]) {
                     exclude 'com/google/ads/interactivemedia/v3/api'
-                    exclude 'androidx/media3/exoplayer/ima'
+                    // Solo el stub: src/ima tiene una clase nuestra en ese paquete (EITB-2119)
+                    exclude 'androidx/media3/exoplayer/ima/ImaAdsLoader.java'
                 }
 
                 if (ExoplayerDependencies["useExoplayerSmoothStreaming"]) {
@@ -149,6 +150,7 @@ android {
 
     sourceSets.main {
         java {
+            srcDirs += [ExoplayerDependencies["useExoplayerIMA"] ? "src/ima/java" : "src/noima/java"]
             if (isNewArchitectureEnabled()) {
                 srcDirs += [
                         "src/fabric/java",

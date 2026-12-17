@@ -1,5 +1,6 @@
 package com.brentvatne.react
 
+import androidx.media3.common.C
 import com.brentvatne.common.toolbox.ReactBridgeUtils
 import com.brentvatne.exoplayer.ReactExoplayerView
 import com.facebook.react.bridge.Promise
@@ -11,6 +12,7 @@ import com.facebook.react.bridge.UiThreadUtil
 import com.facebook.react.uimanager.UIManagerHelper
 import com.facebook.react.uimanager.common.UIManagerType
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 class VideoManagerModule(reactContext: ReactApplicationContext?) : ReactContextBaseJavaModule(reactContext) {
     override fun getName(): String = REACT_CLASS
@@ -50,8 +52,11 @@ class VideoManagerModule(reactContext: ReactApplicationContext?) : ReactContextB
         }
 
         val time = ReactBridgeUtils.safeGetInt(info, "time")
+        // EITB-2119: con controlAdBreaks, el corte (s) que suena con el salto; -1 o sin él, ninguno
+        val adBreak = ReactBridgeUtils.safeGetDouble(info, "adBreak", -1.0)
+        val adBreakUs = if (adBreak > 0) (adBreak * C.MICROS_PER_SECOND).roundToLong() else C.TIME_UNSET
         performOnPlayerView(reactTag) {
-            it?.seekTo((time * 1000f).roundToInt().toLong())
+            it?.seekTo((time * 1000f).roundToInt().toLong(), adBreakUs)
         }
     }
 
