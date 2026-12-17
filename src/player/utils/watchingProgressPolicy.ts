@@ -34,6 +34,11 @@ export interface WatchingProgressInput {
 	isLive: boolean;
 	isCasting: boolean;
 	isPlayingAd: boolean;
+	/**
+	 * Va a empezar un mid-roll y hasta que acabe no habrá otro reporte: el punto se guarda ya, sin
+	 * esperar al intervalo. Si no, saltar, ver el corte y cerrar devolvía a antes del salto (EITB-2119).
+	 */
+	isMidrollStarting?: boolean;
 }
 
 const isPositiveFinite = (value: unknown): value is number =>
@@ -51,6 +56,7 @@ export function shouldReportWatchingProgress({
 	isLive,
 	isCasting,
 	isPlayingAd,
+	isMidrollStarting = false,
 }: WatchingProgressInput): boolean {
 	if (!hasHook || !isPositiveFinite(intervalMs) || !isPositiveFinite(duration)) {
 		return false;
@@ -64,5 +70,5 @@ export function shouldReportWatchingProgress({
 		return false;
 	}
 
-	return now - lastReportAt >= intervalMs;
+	return isMidrollStarting || now - lastReportAt >= intervalMs;
 }

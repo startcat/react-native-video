@@ -50,6 +50,8 @@ export interface ICommonData {
 	subtitleCode?: string;
 	playbackRate?: number;
 	isPlayingAd?: boolean;
+	/** Con `isPlayingAd`: el anuncio es un mid-roll, a mitad del contenido (EITB-2119). */
+	isMidroll?: boolean;
 }
 
 export interface IPreferencesCommonData {

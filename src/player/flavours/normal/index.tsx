@@ -2362,9 +2362,6 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 			setIsPlayingAd(true);
 			// Deshabilitar subtítulos durante anuncios para evitar mostrarlos sobre el ad
 			setSelectedTextTrack({ type: SelectedTrackType.DISABLED });
-			// Notificar cambio de estado de anuncios
-			props.events?.onChangeCommonData?.({ isPlayingAd: true });
-			props.events?.onAdPlayingChange?.(true);
 			// PLAYER-587: el postroll (podIndex -1 o timeOffset negativo) llega con el contenido
 			// acabado. Su posición (el final) no se restaura: tras volver atrás o repetir, el
 			// restore post-anuncio de handleOnProgress mandaba el reproductor otra vez al final.
@@ -2375,6 +2372,9 @@ export function NormalFlavour(props: NormalFlavourProps): React.ReactElement {
 			// EITB-2119: un mid-roll no recarga el contenido, que sigue en su sitio. Restaurar la última posición
 			// conocida desharía un salto hacia atrás: puede ser la de antes del salto.
 			const isMidrollAd = controlAdBreaks && Number(adPod?.timeOffset) > 0;
+			// Notificar cambio de estado de anuncios
+			props.events?.onChangeCommonData?.({ isPlayingAd: true, isMidroll: isMidrollAd });
+			props.events?.onAdPlayingChange?.(true);
 			if (isPostrollAd || isMidrollAd) {
 				preAdContentPositionRef.current = -1;
 			}
