@@ -6,6 +6,7 @@
 import React, { FunctionComponent } from "react";
 
 import {
+	AdOverlayProps,
 	ControlsBarProps,
 	HeaderMetadataProps,
 	LiveButtonProps,
@@ -23,6 +24,11 @@ interface CommonComponents {
 	sliderDVR?: FunctionComponent<SliderDVRProps>;
 	nextButton?: FunctionComponent<NextButtonProps>;
 	liveButton?: FunctionComponent<LiveButtonProps>;
+	/**
+	 * Drawn over a local IMA ad, without taking touches, instead of IMA's "Ad 1 of 2 (0:08)" label (EITB-2119).
+	 * "Learn more" and "Skip" are still IMA's.
+	 */
+	adOverlay?: FunctionComponent<AdOverlayProps>;
 	skipIntroButton?: FunctionComponent<TimeMarkExternalButtonProps>;
 	skipRecapButton?: FunctionComponent<TimeMarkExternalButtonProps>;
 	skipCreditsButton?: FunctionComponent<TimeMarkExternalButtonProps>;

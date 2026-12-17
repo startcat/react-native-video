@@ -334,6 +334,8 @@ export interface SliderValues {
 	// Misma escala que `progress`/`maximumValue` en VOD, para pintar la barra de
 	// buffer en el slot sliderVOD. Opcional: undefined si el dato no está disponible.
 
+	midrollMarks?: number[]; // Cortes publicitarios pendientes (s), para marcarlos en la barra. Solo con `playerAds.midrolls` (EITB-2119)
+
 	// Propiedades específicas de DVR (opcionales)
 	liveEdge?: number | null; // Posición temporal del live edge
 	percentLiveEdge?: number; // Porcentaje del live edge (0.0 - 1.0)
@@ -432,6 +434,13 @@ export interface MenuProps {
 	speedRate?: number;
 	onPress?: (id: CONTROL_ACTION, value?: any) => void;
 	onClose?: () => void;
+}
+
+/** The local ad on screen, for `components.adOverlay`. Any of them can be missing (EITB-2119). */
+export interface AdOverlayProps {
+	position?: number; // 1-based, in its ad break
+	total?: number; // ads in the break
+	remainingSeconds?: number;
 }
 
 export interface SliderVODProps extends SliderValues {

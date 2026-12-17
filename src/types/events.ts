@@ -85,7 +85,17 @@ export type OnReceiveAdEventData = Readonly<{
 		 */
 		| "AD_BREAK_FETCH_ERROR"
 		/**
+		 * With `controlAdBreaks`: IMA offered the break at `timeOffset` (s), it was not played and it will not be offered again.
+		 */
+		| "AD_BREAK_DROPPED"
+		/**
+		 * With `controlAdBreaks`: the VMAP cue points, in content seconds (0 pre-roll, -1 post-roll). `cuePoints` is an
+		 * array on iOS and a comma-separated string on Android.
+		 */
+		| "AD_CUE_POINTS"
+		/**
 		 * Fires when an ad rule or a VMAP ad break would have played if autoPlayAdBreaks is false.
+		 * iOS with `controlAdBreaks`: `data` has `timeOffset` and `contentTime` (s), and IMA waits for `resolveAdBreak`.
 		 */
 		| "AD_BREAK_READY"
 		/**
