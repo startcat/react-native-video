@@ -1,5 +1,13 @@
 
 
+## [8.5.17](https://github.com/startcat/react-native-video/compare/v8.5.16...v8.5.17) (2026-12-18)
+
+
+### Bug Fixes
+
+* **ios:** el anuncio sigue al cerrar el centro de control (PLAYER-618) ([638e04c](https://github.com/startcat/react-native-video/commit/638e04c38309503a36ceef86597079d7e99bcb44))
+* **ios:** el vídeo sigue al cerrar el centro de control (PLAYER-618) ([07e140d](https://github.com/startcat/react-native-video/commit/07e140dc05a39c9b333edb03f25fcdadff122ee3))
+
 ## [8.5.16](https://github.com/startcat/react-native-video/compare/v8.5.15...v8.5.16) (2026-12-17)
 
 
