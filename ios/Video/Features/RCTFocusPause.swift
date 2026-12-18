@@ -20,4 +20,12 @@ struct RCTFocusPause {
         defer { isOurs = false }
         return isOurs && !isPausedByJS
     }
+
+    /// Si la pausa la ha pedido JS. Durante un anuncio, `_paused` no lo dice: IMA pausa el contenido con
+    /// la misma marca. Lo que pidió JS está en `pausedBeforeAd` (PLAYER-587), que también se actualiza si
+    /// pausa el anuncio. Mirando `_paused`, el anuncio no se reanudaba nunca al volver el foco.
+    static func isPausedByJS(paused: Bool, isAdPlaying: Bool, pausedBeforeAd: Bool?) -> Bool {
+        guard isAdPlaying, let pausedBeforeAd else { return paused }
+        return pausedBeforeAd
+    }
 }

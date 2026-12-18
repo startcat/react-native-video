@@ -39,6 +39,21 @@ class FocusPauseTests: XCTestCase {
         XCTAssertFalse(pause.focusRecovered(isPausedByJS: false))
     }
 
+    /// Al empezar un anuncio, IMA pausa el contenido y `_paused` pasa a true. Esa pausa no es de JS.
+    func testEnUnAnuncio_laPausaDeIMANoEsDeJS() {
+        XCTAssertFalse(RCTFocusPause.isPausedByJS(paused: true, isAdPlaying: true, pausedBeforeAd: false))
+    }
+
+    func testEnUnAnuncioPausadoPorLaPersona_esDeJS() {
+        XCTAssertTrue(RCTFocusPause.isPausedByJS(paused: true, isAdPlaying: true, pausedBeforeAd: true))
+    }
+
+    func testSinAnuncioMandaLaPausaActual() {
+        XCTAssertTrue(RCTFocusPause.isPausedByJS(paused: true, isAdPlaying: false, pausedBeforeAd: nil))
+        XCTAssertFalse(RCTFocusPause.isPausedByJS(paused: false, isAdPlaying: false, pausedBeforeAd: nil))
+        XCTAssertTrue(RCTFocusPause.isPausedByJS(paused: true, isAdPlaying: false, pausedBeforeAd: false))
+    }
+
     /// El motivo del fallo, con un AVPlayer de verdad: pausar cambia `timeControlStatus` antes de que
     /// `pause()` termine. Al volver el foco, «¿estaba en marcha?» ya contesta que no.
     func testPausarApagaElEstadoEnElActo() {

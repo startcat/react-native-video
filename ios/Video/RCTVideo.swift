@@ -329,13 +329,14 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
     func applicationDidBecomeActive(notification _: NSNotification!) {
         // PLAYER-618: se quita la pausa que pusimos nosotros. No se mira si el vídeo va ahora por AirPlay:
         // la tele se puede elegir en el propio centro de control, y ahí también tiene que seguir.
-        let shouldResume = _focusPause.focusRecovered(isPausedByJS: _paused)
+        let isPausedByJS = RCTFocusPause.isPausedByJS(paused: _paused, isAdPlaying: _adPlaying, pausedBeforeAd: _pausedBeforeAd)
+        let shouldResume = _focusPause.focusRecovered(isPausedByJS: isPausedByJS)
 
         #if RNUSE_GOOGLE_IMA
         // IMA pausa el anuncio al perder el foco (captura de pantalla, centro de control, avisos
         // del sistema). Durante el anuncio el contenido está parado (_isPlaying false), así que
         // esto tiene que ir antes de la guarda de abajo o el anuncio se queda congelado.
-        if _adPlaying && !_paused && !isPipSetup() {
+        if _adPlaying && !isPausedByJS && !isPipSetup() {
             _imaAdsManager.getAdsManager()?.resume()
             return // No resumir el player principal durante ads
         }
