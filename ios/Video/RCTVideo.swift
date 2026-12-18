@@ -46,6 +46,7 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
     private var _paused = false
     private var _repeat = false
     private var _isPlaying = false
+    private var _focusPause = RCTFocusPause()
     private var _allowsExternalPlayback = true
     private var _textTracks: [TextTrack]?
     private var _selectedTextTrackCriteria: SelectedTrackCriteria?
@@ -310,7 +311,8 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
     @objc
     func applicationWillResignActive(notification _: NSNotification!) {
         let isExternalPlaybackActive = _player?.isExternalPlaybackActive ?? false
-        if _playInBackground || _playWhenInactive || !_isPlaying || isExternalPlaybackActive || isPipSetup() { return }
+        let keepsPlaying = _playInBackground || _playWhenInactive || isExternalPlaybackActive || isPipSetup()
+        guard _focusPause.focusLost(isPlaying: _isPlaying, keepsPlaying: keepsPlaying) else { return }
 
         #if RNUSE_GOOGLE_IMA
         // Pausar el IMA SDK si hay un anuncio reproduciéndose
@@ -325,23 +327,25 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
 
     @objc
     func applicationDidBecomeActive(notification _: NSNotification!) {
-        let isExternalPlaybackActive = _player?.isExternalPlaybackActive ?? false
+        // PLAYER-618: se quita la pausa que pusimos nosotros. No se mira si el vídeo va ahora por AirPlay:
+        // la tele se puede elegir en el propio centro de control, y ahí también tiene que seguir.
+        let isPausedByJS = RCTFocusPause.isPausedByJS(paused: _paused, isAdPlaying: _adPlaying, pausedBeforeAd: _pausedBeforeAd)
+        let shouldResume = _focusPause.focusRecovered(isPausedByJS: isPausedByJS)
 
         #if RNUSE_GOOGLE_IMA
         // IMA pausa el anuncio al perder el foco (captura de pantalla, centro de control, avisos
         // del sistema). Durante el anuncio el contenido está parado (_isPlaying false), así que
         // esto tiene que ir antes de la guarda de abajo o el anuncio se queda congelado.
-        if _adPlaying && !_paused && !isPipSetup() {
+        if _adPlaying && !isPausedByJS && !isPipSetup() {
             _imaAdsManager.getAdsManager()?.resume()
             return // No resumir el player principal durante ads
         }
         #endif
 
-        if _playInBackground || _playWhenInactive || !_isPlaying || isExternalPlaybackActive { return }
-
-        // Resume the player or any other tasks that should continue when the app becomes active.
-        _player?.play()
-        _player?.rate = _rate
+        // setPaused y no play(): respeta la espera del pre-roll (PLAYER-591) y la velocidad.
+        if shouldResume {
+            setPaused(false)
+        }
     }
 
     @objc
